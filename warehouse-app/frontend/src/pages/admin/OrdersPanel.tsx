@@ -77,6 +77,14 @@ const DELIVERY_STYLE: Record<string, string> = {
 };
 const deliveryStyle = (t: string) => DELIVERY_STYLE[t] || 'bg-blue-50 text-blue-600 border-blue-200';
 const DELIVERY_KEY = 'deliveryFilter';
+const NO_PICKER = '__none';
+
+interface SearchHit {
+  id: string; so_number: string; status: string; size: string; delivery_type: string;
+  customer_name: string | null; picker_name: string | null; order_date: string; approved: boolean;
+}
+const prettyDate = (d: string) =>
+  new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 // SO number sort: 'default' = latest upload first; 'asc' / 'desc' by SO number.
 // Natural order, so SO/26/10/999 < SO/26/10/1000 and each prefix (SO, TO, FEO) stays together.
@@ -102,6 +110,10 @@ export default function OrdersPage() {
   const today = new Date().toISOString().split('T')[0];
 
   const [search, setSearch]           = useState('');
+  // Picker filter: '' = everyone, NO_PICKER = not assigned yet, otherwise a picker id
+  const [pickerFilter, setPickerFilter] = useState('');
+  // SO search across every date (server side), shown when the number isn't on this day's list
+  const [allDates, setAllDates]       = useState<{ q: string; rows: SearchHit[]; loading: boolean }>({ q: '', rows: [], loading: false });
   const [filter, setFilter]           = useState<FilterKey>('all');
   // Delivery types to show (empty = all). Remembered on this device.
   const [delivery, setDeliveryState]  = useState<string[]>(loadDeliveryFilter);
@@ -393,9 +405,37 @@ export default function OrdersPage() {
     }
   };
 
-  const byDelivery = useMemo(
-    () => (delivery.length ? orders.filter(o => delivery.includes(o.delivery_type)) : orders),
-    [orders, delivery]);
+  // Delivery + picker filters (status cards, chips and the list all follow them)
+  const byDelivery = useMemo(() => orders.filter(o =>
+      (!delivery.length || delivery.includes(o.delivery_type)) &&
+      (!pickerFilter || (pickerFilter === NO_PICKER ? !o.picker_id : o.picker_id === pickerFilter))),
+    [orders, delivery, pickerFilter]);
+
+  // Pickers that have orders on this day (with counts) for the picker filter
+  const pickerCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    let none = 0;
+    orders.forEach(o => { if (o.status === 'CANCELLED') return; if (o.picker_id) m.set(o.picker_id, (m.get(o.picker_id) || 0) + 1); else none++; });
+    return { m, none };
+  }, [orders]);
+
+  // Debounced all-dates search
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) { setAllDates({ q: '', rows: [], loading: false }); return; }
+    setAllDates(prev => ({ ...prev, q, loading: true }));
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await api.get(`/orders/search?q=${encodeURIComponent(q)}&department=${dept}`);
+        setAllDates(prev => (prev.q === q ? { q, rows: res.data, loading: false } : prev));
+      } catch {
+        setAllDates(prev => (prev.q === q ? { q, rows: [], loading: false } : prev));
+      }
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [search, dept]);
+  // Matches that are NOT on the day currently shown
+  const otherDayHits = allDates.rows.filter(h => !orders.some(o => o.id === h.id));
 
   // Chip counts follow the status card that is selected (e.g. Unassigned)
   const deliveryCounts = useMemo(() => {
@@ -656,11 +696,27 @@ export default function OrdersPage() {
           <input type="search" value={search} onChange={e => setSearch(e.target.value)}
             placeholder="🔍 Search SO number..."
             className="flex-1 min-w-[12rem] md:flex-none md:w-72 px-4 py-3 bg-blue-900 text-white placeholder-blue-400 border-2 border-blue-700 rounded-xl text-sm focus:outline-none focus:border-blue-400" />
+          <select value={pickerFilter} onChange={e => { setPickerFilter(e.target.value); setSelected(new Set()); }}
+            title="Show one picker's orders"
+            className={`shrink-0 max-w-[11rem] font-semibold px-3 py-3 rounded-xl text-sm focus:outline-none
+              ${pickerFilter ? 'bg-white text-blue-900' : 'bg-blue-800 text-blue-100'}`}>
+            <option value="">🧳 All pickers</option>
+            {pickerCounts.none > 0 && <option value={NO_PICKER}>— Not assigned ({pickerCounts.none})</option>}
+            {pickers.filter(p => pickerCounts.m.has(p.id)).map(p => (
+              <option key={p.id} value={p.id}>{p.name} ({pickerCounts.m.get(p.id)})</option>
+            ))}
+            {pickers.filter(p => !pickerCounts.m.has(p.id)).length > 0 && <option disabled>──────────</option>}
+            {pickers.filter(p => !pickerCounts.m.has(p.id)).map(p => <option key={p.id} value={p.id}>{p.name} (0)</option>)}
+          </select>
           <button onClick={cycleSort} title="Sort by SO number"
             className={`shrink-0 font-semibold px-4 py-3 rounded-xl text-sm transition-all active:scale-95
               ${sort === 'default' ? 'bg-blue-800 hover:bg-blue-700 text-blue-100' : 'bg-white text-blue-900'}`}>
             {SORT_LABEL[sort]}
           </button>
+          {pickerFilter && (
+            <button onClick={() => setPickerFilter('')}
+              className="shrink-0 bg-blue-900 text-blue-200 font-semibold px-3 py-3 rounded-xl text-xs">✕ picker</button>
+          )}
           {selectableVisible.length > 0 && (
             <button onClick={toggleAllVisible}
               className="bg-blue-800 hover:bg-blue-700 active:scale-95 text-blue-100 font-semibold px-4 py-3 rounded-xl text-sm transition-all">
@@ -668,6 +724,35 @@ export default function OrdersPage() {
             </button>
           )}
         </div>
+
+        {/* SO search: matches on other dates */}
+        {search.trim().length >= 2 && (allDates.loading || otherDayHits.length > 0) && (
+          <div className="bg-white/95 rounded-2xl p-3 mb-3">
+            <div className="text-xs font-bold text-blue-900 mb-2">
+              🔎 {allDates.loading ? 'Searching all dates…' : `Found on other dates (${otherDayHits.length})`}
+            </div>
+            <div className="space-y-1.5">
+              {otherDayHits.map(h => (
+                <button key={h.id} onClick={() => { setDate(h.order_date); setSelected(new Set()); }}
+                  className="w-full text-left flex items-center gap-3 bg-blue-50 hover:bg-blue-100 rounded-xl px-3 py-2.5 active:scale-[.99]">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-bold text-blue-900">{h.so_number}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_COLORS[h.status] || ''}`}>{h.status}</span>
+                      {h.delivery_type && <span className={`px-1.5 py-px rounded border text-[10px] font-semibold ${deliveryStyle(h.delivery_type)}`}>{h.delivery_type}</span>}
+                    </div>
+                    <div className="text-xs text-blue-600 mt-0.5 truncate">
+                      📅 <b>{prettyDate(h.order_date)}</b>
+                      {h.picker_name && <> · 🧳 {h.picker_name}</>}
+                      {h.customer_name && <> · {h.customer_name}</>}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-blue-600 text-xs font-bold">Open day ›</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {ordersLive.loading && (
           <div className="space-y-2">

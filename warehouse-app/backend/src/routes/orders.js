@@ -23,7 +23,8 @@ router.get('/', auth, async (req, res) => {
   const { department, date } = req.query;
   const filterDate = date || new Date().toISOString().split('T')[0];
   try {
-    let whereClause = 'WHERE DATE(o.created_at) = $1';
+    // Range instead of DATE(created_at) = … so the created_at index is used
+    let whereClause = "WHERE o.created_at >= $1::date AND o.created_at < $1::date + 1";
     const params = [filterDate];
 
     if (department) {
@@ -41,10 +42,17 @@ router.get('/', auth, async (req, res) => {
         TO_CHAR(o.idle_duration,     'HH24:MI:SS') AS idle_time,
         TO_CHAR(o.checking_duration, 'HH24:MI:SS') AS checking_time,
         TO_CHAR(o.total_duration,    'HH24:MI:SS') AS total_time,
-        (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text)::int AS line_count,
-        (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NOT NULL)::int AS lines_done,
-        (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short
+        COALESCE(lc.line_count, 0)  AS line_count,
+        COALESCE(lc.lines_done, 0)  AS lines_done,
+        COALESCE(lc.lines_short, 0) AS lines_short
       FROM orders o
+      -- one pass over each order's lines instead of three separate counts
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*)::int AS line_count,
+               COUNT(*) FILTER (WHERE l.picked_qty IS NOT NULL)::int AS lines_done,
+               COUNT(*) FILTER (WHERE l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short
+          FROM order_lines l WHERE l.order_id = o.id::text
+      ) lc ON true
       LEFT JOIN pickers  p  ON o.picker_id   = p.id
       LEFT JOIN checkers c  ON o.checker_id  = c.id
       LEFT JOIN checkers c2 ON o.checker2_id = c2.id
@@ -52,6 +60,31 @@ router.get('/', auth, async (req, res) => {
       ORDER BY o.created_at DESC
     `;
     const result = await pool.query(query, params);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Search SO numbers across ALL dates (the Orders page date filter doesn't apply).
+// GET /orders/search?q=1290&department=assembly → newest first, max 30
+router.get('/search', auth, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const { department } = req.query;
+  if (q.length < 2) return res.json([]);
+  try {
+    const params = ['%' + q.replace(/[%_\\]/g, m => '\\' + m) + '%'];
+    if (department) params.push(department);
+    const result = await pool.query(
+      `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.department,
+              o.customer_name, o.approved, o.created_at,
+              TO_CHAR(o.created_at, 'YYYY-MM-DD') AS order_date,   -- same day boundary as the Orders date filter
+              p.name AS picker_name
+         FROM orders o LEFT JOIN pickers p ON p.id = o.picker_id
+        WHERE o.so_number ILIKE $1 ${department ? 'AND o.department = $2' : ''}
+        ORDER BY o.created_at DESC
+        LIMIT 30`,
+      params);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -264,6 +297,36 @@ async function insertLines(client, orderId, rawItems) {
   return items.length;
 }
 
+// Real column types of orders.picker_id / orders.status (uuid / text / enum…), read once,
+// so set-based inserts can cast to them whatever the live schema uses.
+let orderColTypes = null;
+async function getOrderColTypes(db) {
+  if (orderColTypes) return orderColTypes;
+  const r = await db.query(
+    `SELECT attname, format_type(atttypid, atttypmod) AS t FROM pg_attribute
+      WHERE attrelid = 'orders'::regclass AND attname IN ('picker_id', 'status')`);
+  const m = Object.fromEntries(r.rows.map(x => [x.attname, x.t]));
+  orderColTypes = { picker_id: m.picker_id || 'text', status: m.status || 'text' };
+  return orderColTypes;
+}
+
+// Insert item lines for many orders in a single statement
+async function insertManyLines(client, groups) {
+  const rows = [];
+  for (const g of groups) {
+    if (!g.orderId) continue;
+    const items = Array.isArray(g.items) ? g.items.filter(it => it && (it.item || it.qty)) : [];
+    items.forEach((it, i) => rows.push([g.orderId, i + 1, it.code || null, String(it.item || '').slice(0, 300),
+      Number(it.qty) || 0, it.unit || null, it.location || null]));
+  }
+  if (!rows.length) return 0;
+  await client.query(
+    `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location)
+     SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::text[])`,
+    [0, 1, 2, 3, 4, 5, 6].map(k => rows.map(r => r[k])));
+  return rows.length;
+}
+
 // Step 2: create the orders the admin confirmed in the preview.
 // Body: { department, orders: [{ so_number, size, delivery_type, picker_id? }] }
 // Orders already in the system for this department are skipped, not duplicated.
@@ -287,73 +350,100 @@ router.post('/bulk', auth, async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    // ── 1. New orders: ONE insert for all of them (was one round trip per order) ──
     const soNumbers = orders.map(o => String(o.so_number).trim().toUpperCase());
     const existing = await client.query(
       'SELECT so_number FROM orders WHERE department = $1 AND so_number = ANY($2)',
       [department, soNumbers]
     );
     const skip = new Set(existing.rows.map(r => r.so_number));
-
-    // clock_timestamp() (not NOW(), which is frozen for the whole transaction)
-    // gives each order its own created_at. Inserting in reverse means the newest
-    // upload sits on top of the Orders list (newest first) in the report's own order.
-    const created = [];
     const skipped = [];
-    for (const o of [...orders].reverse()) {
+    const toCreate = [];
+    for (const o of orders) {
       const so = String(o.so_number).trim().toUpperCase();
       if (skip.has(so)) { skipped.push(so); continue; }
-      skip.add(so);   // guards against the same SO twice in one upload
+      skip.add(so);                                    // same SO twice in one upload
+      toCreate.push({ ...o, so });
+    }
 
-      const result = await client.query(
+    let created = [];
+    if (toCreate.length) {
+      // created_at: the first order in the report gets the latest timestamp, so the
+      // newest upload sits on top of the Orders list in the report's own order.
+      const n = toCreate.length;
+      const ct = await getOrderColTypes(client);
+      const ins = await client.query(
         `INSERT INTO orders (so_number, size, delivery_type, department, picker_id, status,
                              customer_name, sales_rep, customer_address, customer_phone, order_type,
                              report_date, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, clock_timestamp()) RETURNING *`,
-        [so, o.size, o.delivery_type, department, o.picker_id || null,
-         o.picker_id ? 'ASSIGNED' : 'UNASSIGNED', o.customer || null, o.salesman || null,
-         o.address || null, o.phone || null, o.order_type || null, validDate(o.date)]);
-      const order = result.rows[0];
+         SELECT t.so, t.size, t.dt, $1, t.pid::${ct.picker_id},
+                (CASE WHEN t.pid IS NULL THEN 'UNASSIGNED' ELSE 'ASSIGNED' END)::${ct.status},
+                t.cust, t.rep, t.addr, t.phone, t.otype, t.rdate,
+                clock_timestamp() + (($2::int - t.ord) * interval '1 millisecond')
+           FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[],
+                       $9::text[], $10::text[], $11::text[], $12::date[])
+                WITH ORDINALITY AS t(so, size, dt, pid, cust, rep, addr, phone, otype, rdate, ord)
+         RETURNING *`,
+        [department, n,
+         toCreate.map(o => o.so), toCreate.map(o => o.size), toCreate.map(o => o.delivery_type),
+         toCreate.map(o => o.picker_id || null), toCreate.map(o => o.customer || null),
+         toCreate.map(o => o.salesman || null), toCreate.map(o => o.address || null),
+         toCreate.map(o => o.phone || null), toCreate.map(o => o.order_type || null),
+         toCreate.map(o => validDate(o.date))]);
+      const idBySo = new Map(ins.rows.map(r => [r.so_number, String(r.id)]));
+      const bySo = new Map(ins.rows.map(r => [r.so_number, r]));
+      created = toCreate.map(o => bySo.get(o.so)).filter(Boolean);
 
-      // Item lines for the picker's digital sales order
-      await insertLines(client, order.id, o.items);
-      created.push(order);
+      // ── 2. All their item lines: ONE insert ──
+      await insertManyLines(client, toCreate.map(o => ({ orderId: idBySo.get(o.so), items: o.items })));
     }
 
-    // Item lists for existing orders: add them if missing, or refresh them when the report
-    // differs and the picker hasn't ticked anything yet. Picker, status and progress stay as they are.
+    // ── 3. Existing orders' item lists: add if missing / refresh if the report differs and
+    //       the picker hasn't ticked anything. Read everything once, write in 3 statements.
     let backfilled = 0;
-    for (const b of backfill) {
-      const so = String(b.so_number || '').trim().toUpperCase();
-      if (!so) continue;
+    const wanted = backfill
+      .map(b => ({ ...b, so: String(b.so_number || '').trim().toUpperCase(), incoming: reportItems(b.items) }))
+      .filter(b => b.so && b.incoming.length);
+    if (wanted.length) {
       const found = await client.query(
-        `SELECT o.id::text AS id FROM orders o
-          WHERE o.department = $1 AND o.so_number = $2
-          ORDER BY o.created_at DESC LIMIT 1`,
-        [department, so]);
-      const orderId = found.rows[0]?.id;
-      if (!orderId) continue;
-      const current = (await storedLines(client, [orderId])).get(orderId) || [];
-      if (current.some(l => l.picked_qty !== null)) continue;            // picking under way — leave it
-      const incoming = reportItems(b.items);
-      if (!incoming.length || lineSig(current) === lineSig(incoming)) continue;
-      await client.query('DELETE FROM order_lines WHERE order_id = $1', [orderId]);
-      await insertLines(client, orderId, b.items);
-      backfilled++;
-      await client.query(
-        `UPDATE orders SET customer_name    = COALESCE($2, customer_name),
-                           sales_rep        = COALESCE($3, sales_rep),
-                           customer_address = COALESCE($4, customer_address),
-                           customer_phone   = COALESCE($5, customer_phone),
-                           order_type       = COALESCE($6, order_type),
-                           report_date      = COALESCE($7, report_date)
-          WHERE id::text = $1`,
-        [orderId, b.customer || null, b.salesman || null, b.address || null,
-         b.phone || null, b.order_type || null, validDate(b.date)]);
+        `SELECT DISTINCT ON (so_number) id::text AS id, so_number
+           FROM orders WHERE department = $1 AND so_number = ANY($2)
+          ORDER BY so_number, created_at DESC`,
+        [department, wanted.map(b => b.so)]);
+      const idBySo = new Map(found.rows.map(r => [r.so_number, r.id]));
+      const current = await storedLines(client, found.rows.map(r => r.id));
+
+      const refresh = wanted.filter(b => {
+        const id = idBySo.get(b.so);
+        if (!id) return false;
+        const cur = current.get(id) || [];
+        if (cur.some(l => l.picked_qty !== null)) return false;        // picking under way — leave it
+        return lineSig(cur) !== lineSig(b.incoming);
+      });
+
+      if (refresh.length) {
+        const ids = refresh.map(b => idBySo.get(b.so));
+        await client.query('DELETE FROM order_lines WHERE order_id = ANY($1::text[])', [ids]);
+        await insertManyLines(client, refresh.map(b => ({ orderId: idBySo.get(b.so), items: b.items })));
+        await client.query(
+          `UPDATE orders o
+              SET customer_name    = COALESCE(t.cust,  o.customer_name),
+                  sales_rep        = COALESCE(t.rep,   o.sales_rep),
+                  customer_address = COALESCE(t.addr,  o.customer_address),
+                  customer_phone   = COALESCE(t.phone, o.customer_phone),
+                  order_type       = COALESCE(t.otype, o.order_type),
+                  report_date      = COALESCE(t.rdate, o.report_date)
+             FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::date[])
+                  AS t(id, cust, rep, addr, phone, otype, rdate)
+            WHERE o.id::text = t.id`,
+          [ids, refresh.map(b => b.customer || null), refresh.map(b => b.salesman || null),
+           refresh.map(b => b.address || null), refresh.map(b => b.phone || null),
+           refresh.map(b => b.order_type || null), refresh.map(b => validDate(b.date))]);
+        backfilled = refresh.length;
+      }
     }
 
     await client.query('COMMIT');
-    created.reverse();   // back to report order for the response
-    skipped.reverse();
     res.json({ created: created.length, skipped, backfilled, orders: created });
   } catch (err) {
     await client.query('ROLLBACK');
