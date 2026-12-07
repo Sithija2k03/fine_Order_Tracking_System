@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/index';
 import { getRememberedDept, isDept } from '../lib/dept';
+import { ArrowLeft, CircleAlert } from 'lucide-react';
 
 const adminHome = () => { const d = getRememberedDept(); return isDept(d) ? `/admin/${d}/orders` : '/admin'; };
 
@@ -24,9 +25,6 @@ export default function LoginPage() {
   try {
     const res = await api.post('/auth/login', { username, password });
     
-    console.log('Full response:', res);
-    console.log('Token:', res.data.token);
-    
     if (!res.data.token) {
       setError('No token received from server');
       return;
@@ -34,7 +32,6 @@ export default function LoginPage() {
 
     // Save token manually as extra safety
     localStorage.setItem('token', res.data.token);
-    console.log('Token saved, verifying:', localStorage.getItem('token'));
     
     login(res.data.token, res.data.username);
     navigate(adminHome());   // straight to today's orders for the last-used department
@@ -46,61 +43,75 @@ export default function LoginPage() {
   }
 };
 
+  const FLOW = ['Upload the sales order report', 'Assign orders to pickers', 'Pick against the digital sales order', 'Check and close the order', 'Collect picker sign-off'];
+
   return (
-    <div className="min-h-screen bg-blue-950 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs md:max-w-md p-6 md:p-8">
-        <div className="text-center mb-6 md:mb-8">
-          <div className="text-4xl md:text-5xl mb-2">📦</div>
-          <h1 className="text-2xl md:text-3xl font-bold text-blue-900">FINE Enterprises</h1>
-          <p className="text-blue-400 mt-1 text-sm md:text-base">Order Tracking System</p>
+    <div className="min-h-screen grid lg:grid-cols-[minmax(0,1fr)_480px] bg-canvas">
+      {/* Context panel (desktop) */}
+      <section className="hidden lg:flex flex-col justify-between bg-ink-900 text-ink-200 p-10">
+        <div className="flex items-center gap-3">
+          <span className="w-9 h-9 rounded-md bg-safety-400 text-ink-950 font-bold inline-flex items-center justify-center">F</span>
+          <span className="leading-tight">
+            <span className="block text-white font-semibold">FINE Enterprises</span>
+            <span className="block text-sm text-ink-400">Warehouse order tracking</span>
+          </span>
         </div>
+        <div className="max-w-md">
+          <h2 className="text-3xl font-semibold text-white leading-tight">Every sales order, from report to sign-off.</h2>
+          <ol className="mt-8 space-y-0">
+            {FLOW.map((f, i) => (
+              <li key={f} className="flex items-center gap-4 py-3 border-t border-white/10 text-sm">
+                <span className="w-6 text-ink-400 tabular-nums">{i + 1}</span>
+                <span className="text-ink-100">{f}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p className="text-xs text-ink-500">Machinery and Accessories departments</p>
+      </section>
 
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-semibold text-blue-900 mb-1">Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleLogin()}
-              placeholder="Enter username"
-              className="w-full px-4 py-3 border-2 border-blue-100 rounded-xl text-base md:text-lg focus:outline-none focus:border-blue-500"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-blue-900 mb-1">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleLogin()}
-              placeholder="Enter password"
-              className="w-full px-4 py-3 border-2 border-blue-100 rounded-xl text-base md:text-lg focus:outline-none focus:border-blue-500"
-            />
+      {/* Sign-in form */}
+      <section className="flex items-center justify-center p-5">
+        <div className="w-full max-w-sm">
+          <div className="lg:hidden flex items-center gap-3 mb-8">
+            <span className="w-9 h-9 rounded-md bg-safety-400 text-ink-950 font-bold inline-flex items-center justify-center">F</span>
+            <span className="leading-tight">
+              <span className="block text-ink-900 font-semibold">FINE Enterprises</span>
+              <span className="block text-sm text-ink-500">Warehouse order tracking</span>
+            </span>
           </div>
 
-          {error && (
-            <div className="bg-red-50 text-red-600 px-4 py-3 rounded-xl text-sm font-medium">
-              ❌ {error}
+          <h1 className="text-xl font-semibold text-ink-900">Admin sign in</h1>
+          <p className="text-sm text-ink-500 mt-1">Manage orders, pickers and sign-offs.</p>
+
+          <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); handleLogin(); }}>
+            <div>
+              <label htmlFor="u" className="field-label">Username</label>
+              <input id="u" type="text" autoComplete="username" value={username}
+                onChange={e => setUsername(e.target.value)} className="input h-11 text-base" />
             </div>
-          )}
+            <div>
+              <label htmlFor="p" className="field-label">Password</label>
+              <input id="p" type="password" autoComplete="current-password" value={password}
+                onChange={e => setPassword(e.target.value)} className="input h-11 text-base" />
+            </div>
 
-          <button
-            onClick={handleLogin}
-            disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl text-base md:text-lg transition-all"
-          >
-            {loading ? 'Logging in...' : '🔐 Admin Login'}
-          </button>
+            {error && (
+              <div role="alert" className="flex items-center gap-2 border border-red-200 bg-red-50 text-red-800 px-3 py-2 rounded-md text-sm">
+                <CircleAlert size={16} className="shrink-0" />{error}
+              </div>
+            )}
 
-          <button
-            onClick={() => navigate('/')}
-            className="w-full bg-blue-50 hover:bg-blue-100 active:scale-95 text-blue-700 font-semibold py-3 rounded-xl text-sm md:text-base transition-all"
-          >
-            ← Back to Home
+            <button type="submit" disabled={loading} className="btn btn-primary w-full h-11">
+              {loading ? 'Signing in…' : 'Sign in'}
+            </button>
+          </form>
+
+          <button onClick={() => navigate('/')} className="btn btn-ghost w-full mt-3">
+            <ArrowLeft size={16} /> Back to picker and checker screens
           </button>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

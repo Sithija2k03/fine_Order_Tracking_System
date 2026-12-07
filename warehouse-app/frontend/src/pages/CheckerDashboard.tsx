@@ -1,10 +1,13 @@
+import type React from 'react';
 import { useState } from 'react';
-import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Dialog, PRIORITY_TYPES } from '../components/ui';
+import { RefreshCw, FileText, TriangleAlert, Search, CircleCheck, UserPlus, Inbox } from 'lucide-react';
 
 interface Order {
   id: string;
@@ -36,59 +39,39 @@ type ListKey = Exclude<keyof CheckerData, 'checkerName'>;
 // Picker's notes from the digital sales order: items short or not ticked
 function ShortNote({ o }: { o: Order }) {
   const link = (o.line_count || 0) > 0 && (
-    <Link to={`/sheet/${o.id}`} className="inline-block mt-1 mb-2 text-sm font-semibold text-blue-600 underline underline-offset-2">
-      📋 View items ({o.line_count})
+    <Link to={`/sheet/${o.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline">
+      <FileText size={14} /> View items ({o.line_count})
     </Link>
   );
-  if (!o.lines_short && !o.lines_unchecked) return link || null;
-  return (<>
-    {link}
-    <p className="mt-1 mb-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
-      ⚠ {o.lines_short ? `${o.lines_short} item${o.lines_short === 1 ? '' : 's'} picked short` : ''}
-      {o.lines_short && o.lines_unchecked ? ' · ' : ''}
-      {o.lines_unchecked ? `${o.lines_unchecked} not ticked by picker` : ''} — check carefully
-    </p>
-  </>);
+  const warn = !!(o.lines_short || o.lines_unchecked);
+  if (!link && !warn) return null;
+  return (
+    <div className="mt-2 space-y-2">
+      {link}
+      {warn && (
+        <p className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-2.5 py-2 text-xs">
+          <TriangleAlert size={14} className="shrink-0 mt-px text-amber-600" />
+          <span>
+            {[o.lines_short ? `${o.lines_short} item${o.lines_short === 1 ? '' : 's'} picked short` : '',
+              o.lines_unchecked ? `${o.lines_unchecked} not ticked by the picker` : ''].filter(Boolean).join(', ')}. Check these carefully.
+          </span>
+        </p>
+      )}
+    </div>
+  );
 }
 
-// ── Confirmation Modal ──────────────────────────────────────────────
-function Modal({
-  orderId, soNumber, onYes, onNo
-}: {
-  orderId: string;
-  soNumber: string;
-  onYes: (id: string) => void;
-  onNo: (id: string) => void;
+function Modal({ orderId, soNumber, onYes, onNo, onClose }: {
+  orderId: string; soNumber: string; onYes: (id: string) => void; onNo: (id: string) => void; onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
-        <div className="text-center mb-6">
-          <div className="text-5xl mb-3">👥</div>
-          <h2 className="text-xl font-bold text-blue-900">Additional Checker?</h2>
-          <p className="text-blue-600 mt-2">
-            Order <span className="font-bold">{soNumber}</span>
-          </p>
-          <p className="text-blue-500 text-sm mt-2">
-            Do you need an additional checker for this order?
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={() => onNo(orderId)}
-            className="flex-1 bg-blue-100 hover:bg-blue-200 active:scale-95 text-blue-800 font-bold py-4 rounded-xl text-base transition-all"
-          >
-            No, just me
-          </button>
-          <button
-            onClick={() => onYes(orderId)}
-            className="flex-1 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-4 rounded-xl text-base transition-all"
-          >
-            Yes, need 2nd
-          </button>
-        </div>
-      </div>
-    </div>
+    <Dialog title={`Start checking ${soNumber}`} onClose={onClose}
+      footer={<>
+        <button onClick={() => onNo(orderId)} className="btn btn-secondary h-11 flex-1 sm:flex-none">Check alone</button>
+        <button onClick={() => onYes(orderId)} className="btn btn-primary h-11 flex-1 sm:flex-none">Request 2nd checker</button>
+      </>}>
+      <p>Does this order need a second checker? If yes, it appears on the other checkers' screens until someone joins.</p>
+    </Dialog>
   );
 }
 
@@ -97,8 +80,6 @@ export default function CheckerDashboard() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const dept = searchParams.get('dept') || 'machinery';
-  const navigate = useNavigate();
-
   const toast = useToast();
 
   // Cached + refreshed every 8 s while the screen is visible
@@ -145,290 +126,164 @@ export default function CheckerDashboard() {
   const handleModalNo = (orderId: string) => {
     setModalOrder(null);
     act(orderId, 'availableOrders', 'myOrders', { status: 'CHECKING', needs_second_checker: false },
-        'start-checking', '🔍 Checking started');
+        'start-checking', 'Checking started');
   };
 
   // Modal: Yes — flag order as needing second checker, then start
   const handleModalYes = (orderId: string) => {
     setModalOrder(null);
     act(orderId, 'availableOrders', 'myOrders', { status: 'CHECKING', needs_second_checker: true },
-        'start-checking-with-second', '🔍 Started — waiting for a 2nd checker');
+        'start-checking-with-second', 'Checking started, waiting for a 2nd checker');
   };
 
   const endChecking = (orderId: string) =>
-    act(orderId, 'myOrders', 'doneOrders', { status: 'DONE' }, 'end-checking', '✅ Order completed');
+    act(orderId, 'myOrders', 'doneOrders', { status: 'DONE' }, 'end-checking', 'Order completed');
 
   const startCheckingAsChecker2 = (orderId: string) =>
-    act(orderId, 'needSecondChecker', 'myOrdersAsChecker2', {}, 'start-checking-2', '👥 Joined as 2nd checker');
+    act(orderId, 'needSecondChecker', 'myOrdersAsChecker2', {}, 'start-checking-2', 'Joined as 2nd checker');
 
   const endCheckingAsChecker2 = (orderId: string) =>
-    act(orderId, 'myOrdersAsChecker2', 'doneOrders', { status: 'DONE' }, 'end-checking-2', '✅ Order completed');
+    act(orderId, 'myOrdersAsChecker2', 'doneOrders', { status: 'DONE' }, 'end-checking-2', 'Order completed');
 
-  const SizeTag = ({ size }: { size: string }) => (
-    <span className={`px-2 py-1 rounded-lg text-xs font-bold
-      ${size === 'S' ? 'bg-blue-100 text-blue-700' :
-        size === 'M' ? 'bg-blue-200 text-blue-800' :
-        'bg-blue-300 text-blue-900'}`}>
-      {size}
-    </span>
+  const card = (o: Order, opts: { tone?: string; badge: string; extra?: React.ReactNode; action: React.ReactNode }) => (
+    <div key={o.id} className={`panel p-4 ${opts.tone || ''} ${PRIORITY_TYPES.includes(o.delivery_type) ? 'border-l-[3px] border-l-safety-400' : ''}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-lg font-semibold text-ink-900 tabular-nums">{o.so_number}</div>
+          <div className="text-sm text-ink-500">Picked by {o.picker_name || '—'}</div>
+        </div>
+        <StatusBadge status={opts.badge} />
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+        {o.size && <span className="tag bg-ink-100 text-ink-700">Size {o.size}</span>}
+        <DeliveryTag type={o.delivery_type} />
+      </div>
+      {opts.extra}
+      <ShortNote o={o} />
+      <div className="mt-3">{opts.action}</div>
+    </div>
   );
 
-  const DeliveryTag = ({ type }: { type: string }) => (
-    <span className="px-2 py-1 bg-blue-50 text-blue-600 rounded-lg text-xs font-medium border border-blue-200">
-      {type}
-    </span>
+  const section = (title: string, n: number, children: React.ReactNode) => (
+    <section className="mb-6">
+      <h2 className="text-sm font-semibold text-ink-700 mb-2 flex items-center gap-2">
+        {title}{n > 0 && <span className="tag bg-ink-200 text-ink-700 tabular-nums">{n}</span>}
+      </h2>
+      {children}
+    </section>
   );
 
   return (
-    <div className="min-h-screen bg-blue-950 p-4 md:p-6">
-      <div className="max-w-2xl mx-auto">
+    <Page>
+      {modalOrder && (
+        <Modal orderId={modalOrder.id} soNumber={modalOrder.so_number}
+          onYes={handleModalYes} onNo={handleModalNo} onClose={() => setModalOrder(null)} />
+      )}
 
-        {/* Modal */}
-        {modalOrder && (
-          <Modal
-            orderId={modalOrder.id}
-            soNumber={modalOrder.so_number}
-            onYes={handleModalYes}
-            onNo={handleModalNo}
-          />
-        )}
+      <PersonSwitcher role="checker" dept={dept} currentId={id} />
 
-        <PersonSwitcher role="checker" dept={dept} currentId={id} />
+      <PageHeader
+        title={checkerName || 'Checker'}
+        subtitle={`Checker · ${deptLabel(dept)}`}
+        actions={
+          <button onClick={live.refresh} className="btn btn-secondary" aria-label="Refresh">
+            <RefreshCw size={15} className={live.loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        }
+      />
 
-        {/* Header */}
-        <div className="bg-blue-900 rounded-2xl p-4 md:p-6 mb-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-blue-300 text-sm">Checker Dashboard</p>
-              <h1 className="text-2xl md:text-3xl font-bold text-white mt-1">
-                👤 {checkerName || '…'}
-              </h1>
-              <p className="text-blue-400 text-sm mt-1">{deptLabel(dept)}</p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={live.refresh}
-                className="bg-blue-700 hover:bg-blue-600 active:scale-95 text-white font-bold w-12 h-12 rounded-xl text-xl transition-all"
-              >
-                ↻
-              </button>
-              <button
-                onClick={() => navigate(`/checkers?dept=${dept}`)}
-                className="bg-blue-800 hover:bg-blue-700 active:scale-95 text-blue-200 text-sm font-semibold px-3 py-2 rounded-xl transition-all"
-              >
-                ← Back
-              </button>
-            </div>
+      <div className="panel grid grid-cols-4 divide-x divide-ink-200 mb-5">
+        {[
+          { label: 'Ready', n: availableOrders.length, cls: 'text-ink-900' },
+          { label: 'Need 2nd', n: needSecondChecker.length, cls: 'text-violet-700' },
+          { label: 'Checking', n: myOrders.length + myOrdersAsChecker2.length, cls: 'text-indigo-700' },
+          { label: 'Done', n: doneOrders.length, cls: 'text-green-700' },
+        ].map(x => (
+          <div key={x.label} className="px-3 py-3">
+            <div className="text-xs text-ink-500 truncate">{x.label}</div>
+            <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${x.n ? x.cls : 'text-ink-400'}`}>{x.n}</div>
           </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-4 gap-2 mt-4">
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-xl font-bold text-white">{availableOrders.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Ready</div>
-            </div>
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-xl font-bold text-purple-300">{needSecondChecker.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Need 2nd</div>
-            </div>
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-xl font-bold text-yellow-300">{myOrders.length + myOrdersAsChecker2.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Checking</div>
-            </div>
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-xl font-bold text-green-300">{doneOrders.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Done</div>
-            </div>
-          </div>
-        </div>
-
-        {live.error && (
-          <div className="bg-red-600/90 text-white px-4 py-3 rounded-xl mb-4 text-sm font-semibold text-center">⚠ {live.error}</div>
-        )}
-
-        {/* ── Orders Needing 2nd Checker ── */}
-        {needSecondChecker.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3 flex items-center gap-2">
-              👥 Needs 2nd Checker
-              <span className="bg-purple-500 text-white text-sm px-2 py-0.5 rounded-full">
-                {needSecondChecker.length}
-              </span>
-            </h2>
-            <div className="space-y-3">
-              {needSecondChecker.map(o => (
-                <div key={o.id} className="bg-purple-50 border-2 border-purple-300 rounded-2xl p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  <p className="text-blue-500 text-sm">
-                    Picked by: <span className="font-semibold">{o.picker_name || '—'}</span>
-                  </p>
-                  <ShortNote o={o} />
-                  <p className="text-purple-600 text-sm mb-3">
-                    1st Checker: <span className="font-semibold">{o.checker1_name || '—'}</span>
-                  </p>
-                  <div className="bg-purple-100 rounded-xl px-3 py-2 mb-3 text-center">
-                    <p className="text-purple-700 text-sm font-bold">
-                      🔔 This order requires a 2nd checker — that's you!
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => startCheckingAsChecker2(o.id)}
-                    disabled={busy.has(o.id)}
-                    className="w-full bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:bg-purple-300 text-white font-bold py-4 rounded-xl text-base transition-all"
-                  >
-                    👥 Join as 2nd Checker
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── Currently Checking as Checker 1 ── */}
-        {myOrders.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">🔍 You Are Checking</h2>
-            <div className="space-y-3">
-              {myOrders.map(o => (
-                <div key={o.id} className="bg-yellow-50 border-2 border-yellow-300 rounded-2xl p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  <p className="text-blue-500 text-sm">
-                    Picked by: <span className="font-semibold">{o.picker_name || '—'}</span>
-                  </p>
-                  <ShortNote o={o} />
-                  {o.needs_second_checker && (
-                    <p className="text-purple-600 text-sm mb-1">
-                      2nd Checker: <span className="font-semibold">
-                        {o.checker2_name || '⏳ Waiting for 2nd checker...'}
-                      </span>
-                    </p>
-                  )}
-                  <button
-                    onClick={() => endChecking(o.id)}
-                    disabled={busy.has(o.id)}
-                    className="w-full mt-3 bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl text-base transition-all"
-                  >
-                    ✅ Finish Checking
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── Currently Checking as Checker 2 ── */}
-        {myOrdersAsChecker2.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">👥 You Are 2nd Checker</h2>
-            <div className="space-y-3">
-              {myOrdersAsChecker2.map(o => (
-                <div key={o.id} className="bg-purple-50 border-2 border-purple-400 rounded-2xl p-4">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  <p className="text-blue-500 text-sm">
-                    Picked by: <span className="font-semibold">{o.picker_name || '—'}</span>
-                  </p>
-                  <ShortNote o={o} />
-                  <p className="text-purple-600 text-sm mb-3">
-                    1st Checker: <span className="font-semibold">{o.checker1_name || '—'}</span>
-                  </p>
-                  <button
-                    onClick={() => endCheckingAsChecker2(o.id)}
-                    disabled={busy.has(o.id)}
-                    className="w-full bg-purple-600 hover:bg-purple-700 active:scale-95 disabled:bg-purple-300 text-white font-bold py-4 rounded-xl text-base transition-all"
-                  >
-                    ✅ Finish Checking (2nd)
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── Available Orders ── */}
-        <div className="mb-6">
-          <h2 className="text-white font-bold text-lg mb-3">
-            📦 Ready to Check
-            {availableOrders.length > 0 && (
-              <span className="ml-2 bg-blue-500 text-white text-sm px-2 py-0.5 rounded-full">
-                {availableOrders.length}
-              </span>
-            )}
-          </h2>
-
-          {availableOrders.length === 0 ? (
-            <div className="bg-blue-900 rounded-2xl p-6 text-center">
-              <div className="text-4xl mb-2">⏳</div>
-              <p className="text-blue-300">No orders ready for checking yet</p>
-              <p className="text-blue-400 text-sm mt-1">Orders appear here once pickers finish</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {availableOrders.map(o => (
-                <div key={o.id} className="bg-white rounded-2xl p-4 border-l-4 border-blue-500">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  <p className="text-blue-500 text-sm mb-3">
-                    Picked by: <span className="font-semibold text-blue-700">{o.picker_name || '—'}</span>
-                  </p>
-                  <ShortNote o={o} />
-                  <button
-                    onClick={() => handleStartChecking(o)}
-                    disabled={busy.has(o.id)}
-                    className="w-full bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl text-base transition-all"
-                  >
-                    🔍 Start Checking
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ── Done Today ── */}
-        {doneOrders.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">✅ Completed Today</h2>
-            <div className="space-y-2">
-              {doneOrders.map(o => (
-                <div key={o.id} className="bg-blue-900 rounded-2xl p-4 flex items-center justify-between">
-                  <span className="font-bold text-white">{o.so_number}</span>
-                  <div className="flex gap-2 items-center">
-                    <SizeTag size={o.size} />
-                    <DeliveryTag type={o.delivery_type} />
-                    <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded-lg text-xs font-bold">
-                      DONE
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
+        ))}
       </div>
-    </div>
+
+      {live.error && (
+        <div className="panel border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-4 text-sm">Could not refresh: {live.error}</div>
+      )}
+
+      {needSecondChecker.length > 0 && section('Waiting for a 2nd checker', needSecondChecker.length,
+        <div className="space-y-2.5">
+          {needSecondChecker.map(o => card(o, {
+            tone: 'border-violet-300', badge: 'CHECKING',
+            extra: <p className="text-sm text-ink-600 mt-2">1st checker: <span className="font-medium text-ink-900">{o.checker1_name || '—'}</span></p>,
+            action: (
+              <button onClick={() => startCheckingAsChecker2(o.id)} disabled={busy.has(o.id)} className="btn btn-lg w-full bg-violet-700 text-white hover:bg-violet-800">
+                <UserPlus size={18} /> Join as 2nd checker
+              </button>
+            ),
+          }))}
+        </div>
+      )}
+
+      {myOrders.length > 0 && section('You are checking', myOrders.length,
+        <div className="space-y-2.5">
+          {myOrders.map(o => card(o, {
+            tone: 'border-indigo-300', badge: 'CHECKING',
+            extra: o.needs_second_checker && (
+              <p className="text-sm text-ink-600 mt-2">2nd checker: <span className="font-medium text-ink-900">{o.checker2_name || 'waiting for someone to join'}</span></p>
+            ),
+            action: (
+              <button onClick={() => endChecking(o.id)} disabled={busy.has(o.id)} className="btn btn-success btn-lg w-full">
+                <CircleCheck size={18} /> Finish checking
+              </button>
+            ),
+          }))}
+        </div>
+      )}
+
+      {myOrdersAsChecker2.length > 0 && section('You are the 2nd checker', myOrdersAsChecker2.length,
+        <div className="space-y-2.5">
+          {myOrdersAsChecker2.map(o => card(o, {
+            tone: 'border-violet-300', badge: 'CHECKING',
+            extra: <p className="text-sm text-ink-600 mt-2">1st checker: <span className="font-medium text-ink-900">{o.checker1_name || '—'}</span></p>,
+            action: (
+              <button onClick={() => endCheckingAsChecker2(o.id)} disabled={busy.has(o.id)} className="btn btn-success btn-lg w-full">
+                <CircleCheck size={18} /> Finish 2nd check
+              </button>
+            ),
+          }))}
+        </div>
+      )}
+
+      {section('Ready to check', availableOrders.length,
+        availableOrders.length === 0 ? (
+          <div className="panel">
+            <EmptyState icon={<Inbox size={28} />} title="Nothing ready to check" hint="Orders appear here as soon as a picker finishes." />
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {availableOrders.map(o => card(o, {
+              badge: 'PICKED',
+              action: (
+                <button onClick={() => handleStartChecking(o)} disabled={busy.has(o.id)} className="btn btn-primary btn-lg w-full">
+                  <Search size={18} /> Start checking
+                </button>
+              ),
+            }))}
+          </div>
+        )
+      )}
+
+      {doneOrders.length > 0 && section('Completed today', doneOrders.length,
+        <div className="panel divide-y divide-ink-100">
+          {doneOrders.map(o => (
+            <div key={o.id} className="flex items-center gap-3 px-4 h-12">
+              <span className="flex-1 text-sm font-medium text-ink-900 tabular-nums">{o.so_number}</span>
+              <DeliveryTag type={o.delivery_type} />
+              <StatusBadge status="DONE" />
+            </div>
+          ))}
+        </div>
+      )}
+    </Page>
   );
 }

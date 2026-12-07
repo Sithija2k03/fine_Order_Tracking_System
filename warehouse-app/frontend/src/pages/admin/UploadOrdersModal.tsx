@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import api from '../../api/index';
+import { X, FileSpreadsheet, LoaderCircle, CircleAlert, TriangleAlert, Sparkles, Info, ChevronDown, ChevronUp } from 'lucide-react';
+import { StatusBadge } from '../../components/ui';
 
 // One sales order as returned by POST /orders/upload/preview
 interface ParsedOrder {
@@ -148,10 +150,10 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
       });
       const { created, skipped, orders, backfilled } = res.data;
       const parts = [];
-      if (created) parts.push(`${created} new order${created === 1 ? '' : 's'} added on top`);
+      if (created) parts.push(`${created} new order${created === 1 ? '' : 's'} added`);
       if (backfilled) parts.push(`item lists added to ${backfilled} existing order${backfilled === 1 ? '' : 's'}`);
       if (!created && !backfilled) parts.push('nothing new to import');
-      onImported(`✅ ${parts.join(' · ')}` + (skipped?.length ? ` · ${skipped.length} skipped` : ''),
+      onImported(`${parts.join(' · ')}` + (skipped?.length ? ` · ${skipped.length} skipped` : ''),
         (orders || []).map((o: { id: string }) => String(o.id)));
     } catch (err: any) {
       setError(err.response?.data?.error || 'Import failed. Please try again.');
@@ -160,25 +162,20 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
     }
   };
 
-  const cell = 'px-3 py-2 align-middle';
-  const select = 'border border-blue-200 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none focus:border-blue-500 disabled:bg-blue-50 disabled:text-blue-300';
+  const select = 'select h-8 text-[13px]';
+  const note = 'flex items-start gap-2 rounded-md border px-3 py-2.5 mt-3 text-sm';
 
   return (
-    <div className="fixed inset-0 z-50 bg-blue-950/80 flex items-start md:items-center justify-center p-2 md:p-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl w-full max-w-7xl max-h-[95vh] flex flex-col shadow-2xl">
+    <div className="fixed inset-0 z-[60] bg-ink-950/50 flex items-start md:items-center justify-center p-2 md:p-6 overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-labelledby="upload-title" className="bg-white rounded-lg border border-ink-200 w-full max-w-6xl max-h-[95vh] flex flex-col shadow-pop">
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 p-4 md:p-5 border-b border-blue-100">
+        <div className="flex items-start justify-between gap-3 px-4 md:px-5 py-3.5 border-b border-ink-200">
           <div>
-            <h2 className="text-lg md:text-xl font-bold text-blue-900">📤 Upload Sales Order Report</h2>
-            <p className="text-blue-500 text-xs md:text-sm mt-0.5">
-              Upload the report exactly as it comes from the system — no need to fill down or edit it.
-            </p>
+            <h2 id="upload-title" className="text-base font-semibold text-ink-900">Upload sales order report</h2>
+            <p className="text-ink-500 text-sm mt-0.5">Use the report exactly as it comes from BusyWin. There is no need to fill down or edit it.</p>
           </div>
-          <button onClick={onClose} disabled={busy === 'importing'}
-            className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold w-10 h-10 rounded-xl shrink-0 transition-all">
-            ✕
-          </button>
+          <button onClick={onClose} disabled={busy === 'importing'} aria-label="Close" className="btn btn-ghost btn-icon shrink-0"><X size={18} /></button>
         </div>
 
         <div className="p-4 md:p-5 overflow-y-auto flex-1">
@@ -188,39 +185,38 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
             onDragLeave={() => setDragging(false)}
             onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f) readFile(f); }}
             onClick={() => busy || fileInput.current?.click()}
-            className={`border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all
-              ${rows ? 'p-3' : 'p-8 md:p-10'}
-              ${dragging ? 'border-blue-500 bg-blue-50' : 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/50'}`}
+            className={`border border-dashed rounded-md cursor-pointer transition-colors
+              ${rows ? 'px-3 py-2.5 text-left' : 'p-8 md:p-10 text-center'}
+              ${dragging ? 'border-brand-500 bg-brand-50' : 'border-ink-300 hover:border-brand-400 hover:bg-ink-50'}`}
           >
             <input ref={fileInput} type="file" accept=".xlsx" className="hidden"
               onChange={e => { const f = e.target.files?.[0]; if (f) readFile(f); }} />
             {busy === 'reading' ? (
-              <p className="text-blue-700 font-semibold">⏳ Reading {fileName}…</p>
+              <p className="text-ink-700 text-sm inline-flex items-center gap-2"><LoaderCircle size={16} className="animate-spin text-brand-600" />Reading {fileName}…</p>
             ) : rows ? (
-              <p className="text-blue-700 text-sm">
-                📄 <span className="font-semibold">{fileName}</span>
-                <span className="text-blue-400"> · {lineItems} lines</span>
-                <span className="text-blue-400"> · click or drop to choose a different file</span>
+              <p className="text-sm text-ink-700 flex items-center gap-2 flex-wrap">
+                <FileSpreadsheet size={16} className="text-green-700 shrink-0" />
+                <span className="font-medium text-ink-900">{fileName}</span>
+                <span className="text-ink-500 tabular-nums">{lineItems} lines</span>
+                <span className="text-brand-700 sm:ml-auto">Choose a different file</span>
               </p>
             ) : (
               <>
-                <div className="text-4xl mb-2">📄</div>
-                <p className="text-blue-900 font-semibold">Click to choose the Sales Order report</p>
-                <p className="text-blue-400 text-sm mt-1">or drag and drop the .xlsx file here</p>
+                <FileSpreadsheet size={32} strokeWidth={1.5} className="mx-auto text-ink-400 mb-3" />
+                <p className="text-ink-900 font-medium">Choose the sales order report</p>
+                <p className="text-ink-500 text-sm mt-1">or drag the .xlsx file here</p>
               </>
             )}
           </div>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mt-4 text-sm font-medium">
-              ❌ {error}
-            </div>
+            <div role="alert" className={`${note} border-red-200 bg-red-50 text-red-800`}><CircleAlert size={16} className="shrink-0 mt-0.5" />{error}</div>
           )}
 
           {rows && (
             <>
               {/* Summary */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-ink-200 border border-ink-200 rounded-md overflow-hidden mt-4">
                 <Stat label="Orders in report" value={rows.length} />
                 <Stat label="New orders" value={newRows.length} tone="strong" />
                 <Stat label="Already in system" value={existing} tone="muted" />
@@ -228,82 +224,80 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
               </div>
 
               {existing > 0 && newRows.length > 0 && (
-                <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded-xl mt-4 text-sm">
-                  🆕 <b>{newRows.length} new order{newRows.length === 1 ? '' : 's'}</b> since the last upload.
-                  The {existing} order{existing === 1 ? '' : 's'} already in the system will stay exactly as they are — pickers, progress and signatures unchanged.
-                </div>
+                <div className={`${note} border-brand-200 bg-brand-50 text-brand-900`}><Sparkles size={16} className="shrink-0 mt-0.5 text-brand-600" /><span>
+                  <b className="font-semibold">{newRows.length} new order{newRows.length === 1 ? '' : 's'}</b> since the last upload.
+                  The {existing} order{existing === 1 ? '' : 's'} already in the system stay exactly as they are: pickers, progress and signatures are unchanged.
+                </span></div>
               )}
               {existing > 0 && newRows.length === 0 && (
-                <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-xl mt-4 text-sm">
-                  ✓ No new orders — all {existing} orders in this report are already in the system.
-                </div>
+                <div className={`${note} border-ink-200 bg-ink-50 text-ink-700`}><Info size={16} className="shrink-0 mt-0.5" />No new orders. All {existing} orders in this report are already in the system.</div>
               )}
 
               {backfillRows.length > 0 && (
-                <div className="bg-blue-50 border border-blue-300 text-blue-900 px-4 py-3 rounded-xl mt-4 text-sm">
-                  📋 Item lists will be {newLists > 0 && <><b>added to {newLists}</b> order{newLists === 1 ? '' : 's'}</>}
+                <div className={`${note} border-ink-200 bg-ink-50 text-ink-700`}><Info size={16} className="shrink-0 mt-0.5" /><span>
+                  Item lists will be {newLists > 0 && <><b>added to {newLists}</b> order{newLists === 1 ? '' : 's'}</>}
                   {newLists > 0 && refreshedLists > 0 && ' and '}
                   {refreshedLists > 0 && <><b>updated for {refreshedLists}</b> order{refreshedLists === 1 ? '' : 's'}</>} already in the system,
                   so pickers get the right digital sales order. Assignments and progress stay as they are; orders a picker has started ticking are left alone.
-                </div>
+                </span></div>
               )}
 
               {zeroQtyLines > 0 && (
-                <div className="bg-red-50 border border-red-300 text-red-800 px-4 py-3 rounded-xl mt-4 text-sm">
-                  ⚠ <b>{zeroQtyLines} of {allLines} item lines have quantity 0.</b> The report's Qty column may not have been read correctly —
+                <div className={`${note} border-red-200 bg-red-50 text-red-800`}><TriangleAlert size={16} className="shrink-0 mt-0.5" /><span>
+                  <b className="font-semibold">{zeroQtyLines} of {allLines} item lines have quantity 0.</b> The report's Qty column may not have been read correctly —
                   check the file before importing.
-                </div>
+                </span></div>
               )}
 
               {warnings.length > 0 && (
-                <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-xl mt-4 text-xs space-y-1">
-                  {warnings.map((w, i) => <div key={i}>⚠️ {w}</div>)}
+                <div className="rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2.5 mt-3 text-xs space-y-1">
+                  {warnings.map((w, i) => <div key={i} className="flex gap-2"><TriangleAlert size={13} className="shrink-0 mt-px text-amber-600" />{w}</div>)}
                 </div>
               )}
 
               {newRows.length > 0 && (
                 <div className="flex items-center justify-between gap-3 mt-4 mb-2">
-                  <p className="text-blue-500 text-xs">
+                  <p className="text-ink-500 text-xs">
                     Size is suggested from the number of lines (1–3 S, 4–10 M, 11+ L). Untick orders that
                     don't belong to this department.
                   </p>
                   <button onClick={toggleAll}
-                    className="md:hidden shrink-0 bg-blue-50 text-blue-700 font-semibold px-3 py-2 rounded-lg text-xs">
+                    className="md:hidden btn btn-sm btn-secondary shrink-0">
                     {allChecked ? 'Untick all' : 'Tick all'}
                   </button>
                 </div>
               )}
 
               {/* New orders — phone cards */}
-              <div className="md:hidden space-y-2">
+              <div className="md:hidden border border-ink-200 rounded-md divide-y divide-ink-200">
                 {newRows.map(r => (
                   <div key={r.so_number}
-                    className={`border rounded-xl p-3 transition-all ${r.include ? 'border-blue-300 bg-white' : 'border-blue-100 bg-blue-50/50 opacity-60'}`}>
+                    className={`p-3 ${r.include ? 'bg-white' : 'bg-ink-50 opacity-60'}`}>
                     <label className="flex items-start gap-3">
                       <input type="checkbox" checked={r.include}
                         onChange={e => update(r.so_number, { include: e.target.checked })}
-                        className="w-5 h-5 mt-0.5 accent-blue-600 shrink-0" />
+                        className="w-5 h-5 mt-0.5 shrink-0" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-blue-900">{r.so_number}</span>
+                          <span className="font-semibold text-ink-900 tabular-nums">{r.so_number}</span>
                           {existing > 0 && <NewBadge />}
                         </div>
-                        <div className="text-xs text-blue-600 truncate">{r.customer || '—'}</div>
-                        <div className="text-[11px] text-blue-400">{r.salesman || '—'} · {r.line_count} lines · qty {r.total_qty}</div>
+                        <div className="text-xs text-ink-700 truncate">{r.customer || '—'}</div>
+                        <div className="text-xs text-ink-500 tabular-nums">{r.salesman || '—'} · {r.line_count} lines · qty {r.total_qty}</div>
                       </div>
                     </label>
                     <div className="grid grid-cols-3 gap-2 mt-2">
                       <select value={r.delivery_type} onChange={e => update(r.so_number, { delivery_type: e.target.value })}
-                        className={`${select} py-2 ${!r.delivery_type ? 'border-red-400' : ''}`}>
+                        className={`${select} h-10 ${!r.delivery_type ? 'border-red-400' : ''}`}>
                         <option value="">Delivery</option>
                         {typeOptions.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
-                      <select value={r.size} onChange={e => update(r.so_number, { size: e.target.value })} className={`${select} py-2`}>
+                      <select value={r.size} onChange={e => update(r.so_number, { size: e.target.value })} className={`${select} h-10`}>
                         <option value="S">Size S</option>
                         <option value="M">Size M</option>
                         <option value="L">Size L</option>
                       </select>
-                      <select value={r.picker_id} onChange={e => update(r.so_number, { picker_id: e.target.value })} className={`${select} py-2`}>
+                      <select value={r.picker_id} onChange={e => update(r.so_number, { picker_id: e.target.value })} className={`${select} h-10`}>
                         <option value="">Picker later</option>
                         {pickers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
@@ -314,42 +308,41 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
 
               {/* New orders — desktop table */}
               {newRows.length > 0 && (
-              <div className="hidden md:block border border-blue-100 rounded-xl overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="hidden md:block border border-ink-200 rounded-md overflow-x-auto">
+                <table className="tbl">
                   <thead>
-                    <tr className="bg-blue-600 text-white text-left text-xs">
-                      <th className={cell}>
+                    <tr>
+                      <th className="w-10">
                         <input type="checkbox" checked={allChecked} onChange={toggleAll}
-                          className="w-4 h-4 accent-blue-300" title="Select all" />
+                          className="w-4 h-4 align-middle" aria-label="Select all new orders" />
                       </th>
-                      <th className={cell}>SO #</th>
-                      <th className={cell}>Customer</th>
-                      <th className={cell}>Sales Man</th>
-                      <th className={`${cell} text-right`}>Lines</th>
-                      <th className={`${cell} text-right`}>Qty</th>
-                      <th className={cell}>Delivery</th>
-                      <th className={cell}>Size</th>
-                      <th className={cell}>Picker (optional)</th>
+                      <th>SO number</th>
+                      <th>Customer</th>
+                      <th>Sales rep</th>
+                      <th className="!text-right">Lines</th>
+                      <th className="!text-right">Qty</th>
+                      <th>Delivery</th>
+                      <th>Size</th>
+                      <th>Picker (optional)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {newRows.map((r, i) => (
-                        <tr key={r.so_number}
-                          className={`${i % 2 ? 'bg-blue-50' : 'bg-white'} ${!r.include ? 'opacity-50' : ''}`}>
-                          <td className={cell}>
+                    {newRows.map(r => (
+                        <tr key={r.so_number} className={!r.include ? 'opacity-50' : ''}>
+                          <td>
                             <input type="checkbox" checked={r.include}
                               onChange={e => update(r.so_number, { include: e.target.checked })}
-                              className="w-4 h-4 accent-blue-600" />
+                              className="w-4 h-4 align-middle" aria-label={`Import ${r.so_number}`} />
                           </td>
-                          <td className={`${cell} font-bold whitespace-nowrap text-blue-900`}>
+                          <td className="font-semibold whitespace-nowrap text-ink-900 tabular-nums">
                             {r.so_number}
                             {existing > 0 && <span className="ml-2"><NewBadge /></span>}
                           </td>
-                          <td className={`${cell} max-w-[11rem] truncate text-blue-800`} title={r.customer}>{r.customer || '—'}</td>
-                          <td className={`${cell} whitespace-nowrap text-blue-700`}>{r.salesman || '—'}</td>
-                          <td className={`${cell} text-right font-mono`}>{r.line_count}</td>
-                          <td className={`${cell} text-right font-mono`}>{r.total_qty}</td>
-                          <td className={cell}>
+                          <td className="max-w-[12rem] truncate text-ink-800" title={r.customer}>{r.customer || '—'}</td>
+                          <td className="whitespace-nowrap text-ink-700">{r.salesman || '—'}</td>
+                          <td className="text-right tabular-nums">{r.line_count}</td>
+                          <td className="text-right tabular-nums">{r.total_qty}</td>
+                          <td className="py-1.5">
                             <select value={r.delivery_type}
                               onChange={e => update(r.so_number, { delivery_type: e.target.value })}
                               className={`${select} ${!r.delivery_type ? 'border-red-400' : ''}`}>
@@ -357,19 +350,19 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
                               {typeOptions.map(t => <option key={t} value={t}>{t}</option>)}
                             </select>
                             {r.delivery_type_raw && r.delivery_type_raw !== r.delivery_type && (
-                              <div className="text-[10px] text-blue-400 mt-0.5">from "{r.delivery_type_raw}"</div>
+                              <div className="text-[11px] text-ink-500 mt-0.5">from “{r.delivery_type_raw}”</div>
                             )}
                           </td>
-                          <td className={cell}>
+                          <td>
                             <select value={r.size}
                               onChange={e => update(r.so_number, { size: e.target.value })}
-                              className={select}>
+                              className={`${select} w-16`}>
                               <option value="S">S</option>
                               <option value="M">M</option>
                               <option value="L">L</option>
                             </select>
                           </td>
-                          <td className={cell}>
+                          <td>
                             <select value={r.picker_id}
                               onChange={e => update(r.so_number, { picker_id: e.target.value })}
                               className={select}>
@@ -386,22 +379,22 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
 
               {/* Orders already in the system — read-only, collapsed by default */}
               {existingRows.length > 0 && (
-                <div className="mt-4 border border-blue-100 rounded-xl overflow-hidden">
-                  <button onClick={() => setShowExisting(v => !v)}
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-blue-50 hover:bg-blue-100 text-left">
-                    <span className="text-sm text-blue-700">
-                      <b>{existingRows.length}</b> already in the system — kept as they are
+                <div className="mt-4 border border-ink-200 rounded-md overflow-hidden">
+                  <button onClick={() => setShowExisting(v => !v)} aria-expanded={showExisting}
+                    className="w-full flex items-center justify-between gap-3 px-4 h-11 bg-ink-50 hover:bg-ink-100 text-left">
+                    <span className="text-sm text-ink-700">
+                      <b className="font-semibold tabular-nums">{existingRows.length}</b> already in the system, kept as they are
                     </span>
-                    <span className="text-blue-500 text-xs font-semibold shrink-0">{showExisting ? 'Hide ▲' : 'Show ▼'}</span>
+                    <span className="text-ink-500 text-xs inline-flex items-center gap-1 shrink-0">{showExisting ? <>Hide<ChevronUp size={14} /></> : <>Show<ChevronDown size={14} /></>}</span>
                   </button>
                   {showExisting && (
-                    <div className="divide-y divide-blue-50 max-h-72 overflow-y-auto">
+                    <div className="divide-y divide-ink-100 max-h-72 overflow-y-auto">
                       {existingRows.map(r => (
                         <div key={r.so_number} className="flex items-center gap-3 px-4 py-2 text-sm">
-                          <span className="font-semibold text-blue-400 whitespace-nowrap">{r.so_number}</span>
-                          <span className="flex-1 min-w-0 truncate text-blue-300 text-xs">{r.customer}</span>
-                          <span className="shrink-0 bg-blue-100 text-blue-600 px-2 py-0.5 rounded-md text-[10px] font-bold">{r.existing_status}</span>
-                          <span className="shrink-0 w-20 text-right text-xs text-blue-500 truncate">{r.existing_picker ? `🧳 ${r.existing_picker}` : '—'}</span>
+                          <span className="font-medium text-ink-600 whitespace-nowrap tabular-nums">{r.so_number}</span>
+                          <span className="flex-1 min-w-0 truncate text-ink-400 text-xs">{r.customer}</span>
+                          {r.existing_status && <StatusBadge status={r.existing_status} />}
+                          <span className="shrink-0 w-28 text-right text-xs text-ink-500 truncate">{r.existing_picker || '—'}</span>
                         </div>
                       ))}
                     </div>
@@ -413,18 +406,14 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 p-4 md:p-5 border-t border-blue-100">
-          <button onClick={onClose} disabled={busy === 'importing'}
-            className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-6 py-3 rounded-xl text-sm transition-all">
-            Cancel
-          </button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 md:px-5 py-3 border-t border-ink-200 bg-ink-50 rounded-b-lg">
+          <button onClick={onClose} disabled={busy === 'importing'} className="btn btn-secondary h-10">Cancel</button>
           {rows && (
-            <button onClick={importOrders} disabled={!canImport || !!busy}
-              className="bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-blue-300 text-white font-bold px-6 py-3 rounded-xl text-sm transition-all">
+            <button onClick={importOrders} disabled={!canImport || !!busy} className="btn btn-primary h-10">
               {busy === 'importing' ? 'Importing…'
-                : selected.length && backfillRows.length ? `✅ Import ${selected.length} + update items for ${backfillRows.length}`
-                : selected.length ? `✅ Import ${selected.length} order${selected.length === 1 ? '' : 's'}`
-                : `📋 Update item lists (${backfillRows.length} order${backfillRows.length === 1 ? '' : 's'})`}
+                : selected.length && backfillRows.length ? `Import ${selected.length} and update items for ${backfillRows.length}`
+                : selected.length ? `Import ${selected.length} order${selected.length === 1 ? '' : 's'}`
+                : `Update item lists (${backfillRows.length} order${backfillRows.length === 1 ? '' : 's'})`}
             </button>
           )}
         </div>
@@ -434,15 +423,15 @@ export default function UploadOrdersModal({ department, pickers, onClose, onImpo
 }
 
 function NewBadge() {
-  return <span className="bg-green-500 text-white px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wide">NEW</span>;
+  return <span className="tag bg-brand-600 text-white">New</span>;
 }
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: 'muted' | 'strong' }) {
-  const color = tone === 'strong' ? 'text-blue-600' : tone === 'muted' ? 'text-blue-300' : 'text-blue-900';
+  const color = tone === 'strong' ? 'text-brand-700' : tone === 'muted' ? 'text-ink-400' : 'text-ink-900';
   return (
-    <div className="bg-blue-50 rounded-xl p-3 text-center">
-      <div className={`text-xl font-bold ${color}`}>{value}</div>
-      <div className="text-blue-500 text-[11px] font-medium mt-0.5">{label}</div>
+    <div className="bg-white px-3 py-2.5">
+      <div className="text-xs text-ink-500">{label}</div>
+      <div className={`text-xl font-semibold tabular-nums mt-0.5 ${color}`}>{value}</div>
     </div>
   );
 }

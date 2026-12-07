@@ -20,8 +20,8 @@ export default function PersonSwitcher({ role, dept, currentId }: {
   if (!data?.length) return null;
 
   return (
-    <div className="-mx-4 md:mx-0 mb-4 overflow-x-auto no-scrollbar">
-      <div className="flex gap-2 px-4 md:px-0 w-max">
+    <div className="-mx-3 sm:mx-0 mb-4 overflow-x-auto no-scrollbar border-b border-ink-200">
+      <div className="flex gap-1 px-3 sm:px-0 w-max">
         {data.map(p => {
           const active = p.id === currentId;
           const todo = (p.assigned_count || 0) + (p.picking_count || 0);
@@ -29,13 +29,15 @@ export default function PersonSwitcher({ role, dept, currentId }: {
             <button key={p.id} ref={active ? activeRef : undefined}
               onPointerDown={() => prefetch(`/${role}s/${p.id}/orders`)}
               onClick={() => !active && navigate(`/${role}/${p.id}?dept=${dept}`, { replace: true })}
-              className={`relative shrink-0 px-4 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-95
-                ${active ? 'bg-white text-blue-900 shadow-lg' : 'bg-blue-900 text-blue-200 hover:bg-blue-800'}`}>
+              aria-current={active ? 'page' : undefined}
+              className={`relative shrink-0 inline-flex items-center gap-1.5 h-10 px-3 text-sm transition-colors
+                ${active ? 'text-ink-900 font-semibold' : 'text-ink-500 hover:text-ink-800'}`}>
               {p.name}
               {todo > 0 && (
-                <span className={`ml-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full text-[11px]
-                  ${active ? 'bg-blue-600 text-white' : 'bg-blue-500 text-white'}`}>{todo}</span>
+                <span className={`min-w-5 h-5 px-1 inline-flex items-center justify-center rounded text-[11px] font-semibold tabular-nums
+                  ${active ? 'bg-brand-600 text-white' : 'bg-ink-200 text-ink-700'}`}>{todo}</span>
               )}
+              {active && <span className="absolute left-2 right-2 -bottom-px h-0.5 bg-brand-600" />}
             </button>
           );
         })}

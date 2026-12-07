@@ -1,7 +1,7 @@
 // Department helpers — the database stores Accessories as 'assembly'.
 export const DEPARTMENTS = [
-  { value: 'machinery', label: 'Machinery',   short: 'Mach.', icon: '🔧' },
-  { value: 'assembly',  label: 'Accessories', short: 'Acc.',  icon: '🔩' },
+  { value: 'machinery', label: 'Machinery',   short: 'Mach.' },
+  { value: 'assembly',  label: 'Accessories', short: 'Acc.' },
 ] as const;
 
 const KEY = 'dept';
@@ -10,8 +10,7 @@ export const deptInfo = (d?: string | null) =>
   DEPARTMENTS.find(x => x.value === d) || DEPARTMENTS[0];
 
 export const deptLabel = (d?: string | null) => {
-  const x = deptInfo(d);
-  return `${x.icon} ${x.label}`;
+  return deptInfo(d).label;
 };
 
 export const otherDept = (d?: string | null) =>

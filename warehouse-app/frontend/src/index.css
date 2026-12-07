@@ -1,18 +1,60 @@
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans/700.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-/* Page background behind the bottom bar padding */
-html, body { background-color: #172554; }
+
+@layer base {
+  html, body { @apply bg-canvas text-ink-900 antialiased; }
+  body { font-feature-settings: 'tnum' 1; }          /* figures line up in counts and SO numbers */
+  :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-1; }
+  input[type='checkbox'] { accent-color: #155E75; }
+}
+
+@layer components {
+  /* Buttons */
+  .btn { @apply inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none select-none; }
+  .btn-lg { @apply h-12 px-5 text-base font-semibold; }
+  .btn-sm { @apply h-8 px-2.5 text-xs; }
+  .btn-primary   { @apply bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800; }
+  .btn-secondary { @apply bg-white text-ink-800 border border-ink-200 hover:bg-ink-50 active:bg-ink-100; }
+  .btn-ghost     { @apply text-ink-600 hover:bg-ink-100 active:bg-ink-200; }
+  .btn-danger    { @apply bg-red-700 text-white hover:bg-red-800; }
+  .btn-success   { @apply bg-green-700 text-white hover:bg-green-800; }
+  .btn-icon      { @apply w-9 px-0; }
+
+  /* Form controls */
+  .input  { @apply h-9 w-full rounded-md border border-ink-200 bg-white px-3 text-sm text-ink-900 placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 focus:outline-none; }
+  .select { @apply input pr-8 appearance-none bg-no-repeat;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%235D6979' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+            background-position: right .5rem center; }
+  .field-label { @apply block text-xs font-medium text-ink-600 mb-1; }
+
+  /* Surfaces */
+  .panel { @apply bg-white border border-ink-200 rounded-lg shadow-panel; }
+  .panel-head { @apply flex items-center justify-between gap-3 px-4 h-12 border-b border-ink-200; }
+  .panel-title { @apply text-sm font-semibold text-ink-900; }
+
+  /* Tables */
+  .tbl { @apply w-full text-sm border-collapse; }
+  .tbl th { @apply h-9 px-2.5 text-left text-xs font-semibold text-ink-500 bg-ink-50 border-b border-ink-200 whitespace-nowrap; }
+  .tbl td { @apply h-11 px-2.5 border-b border-ink-100 align-middle; }
+  .tbl tbody tr:hover td { @apply bg-ink-50/70; }
+
+  /* Small status tags */
+  .tag { @apply inline-flex items-center gap-1 h-5 px-1.5 rounded text-2xs font-semibold whitespace-nowrap; }
+}
 
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(-8px) scale(.98); }
+  from { opacity: 0; transform: translateY(-6px); }
   to   { opacity: 1; transform: none; }
 }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media print { html, body { background: #fff !important; } }
 
-@media print {
-  html, body { background: #fff !important; }
-}
-
-/* Horizontal scrollers without a visible scrollbar (quick switch strip) */
+/* Horizontal scrollers without a visible scrollbar */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }

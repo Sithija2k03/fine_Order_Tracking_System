@@ -1,60 +1,44 @@
 import { useNavigate } from 'react-router-dom';
+import { ChevronRight, PackageSearch, ClipboardCheck, LayoutDashboard, LogIn } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getRememberedDept, isDept } from '../lib/dept';
+import { Page } from '../components/ui';
 
 const adminHome = () => { const d = getRememberedDept(); return isDept(d) ? `/admin/${d}/orders` : '/admin'; };
 
 export default function RoleSelectPage() {
   const navigate = useNavigate();
-  const { isAdmin, logout } = useAuth();
+  const { isAdmin } = useAuth();
+
+  const roles = [
+    { icon: PackageSearch,  title: 'Picker',  desc: 'See your assigned orders and pick items off the sales order', to: '/pickers' },
+    { icon: ClipboardCheck, title: 'Checker', desc: 'Check picked orders and close them', to: '/checkers' },
+    isAdmin
+      ? { icon: LayoutDashboard, title: 'Admin', desc: 'Orders, assignments, sign-offs and reports', to: adminHome() }
+      : { icon: LogIn, title: 'Admin sign in', desc: 'Upload reports and assign orders', to: '/login' },
+  ];
 
   return (
-    <div className="min-h-screen bg-blue-950 flex flex-col items-center justify-center p-4 md:p-6">
-      <div className="text-center mb-8 md:mb-12">
-        <div className="text-5xl md:text-6xl mb-3">📦</div>
-        <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-white">FINE Enterprises</h1>
-        <p className="text-blue-300 mt-2 text-base md:text-lg">Order Tracking System</p>
-      </div>
-
-      <div className="flex flex-col gap-4 w-full max-w-xs md:max-w-sm lg:max-w-md">
-        <button
-          onClick={() => navigate('/pickers')}
-          className="bg-blue-500 hover:bg-blue-400 active:scale-95 text-white font-bold py-5 md:py-6 rounded-2xl text-xl md:text-2xl shadow-lg transition-all"
-        >
-          🧳 I'm a Picker
-        </button>
-
-        <button
-          onClick={() => navigate('/checkers')}
-          className="bg-blue-700 hover:bg-blue-600 active:scale-95 text-white font-bold py-5 md:py-6 rounded-2xl text-xl md:text-2xl shadow-lg transition-all"
-        >
-          ✅ I'm a Checker
-        </button>
-
-        {isAdmin ? (
-          <div className="flex gap-3 mt-2">
-            <button
-              onClick={() => navigate(adminHome())}
-              className="flex-1 bg-white hover:bg-blue-50 active:scale-95 text-blue-900 font-bold py-4 rounded-2xl text-base md:text-lg transition-all"
-            >
-              ⚙️ Admin Panel
+    <Page>
+      <div className="max-w-lg mx-auto lg:mt-10">
+        <h1 className="text-xl font-semibold text-ink-900">Who is using this device?</h1>
+        <p className="text-sm text-ink-500 mt-1">Choose your role to open your work list.</p>
+        <div className="panel mt-5 divide-y divide-ink-200">
+          {roles.map(r => (
+            <button key={r.title} onClick={() => navigate(r.to)}
+              className="w-full flex items-center gap-4 px-4 py-4 text-left hover:bg-ink-50 active:bg-ink-100 first:rounded-t-lg last:rounded-b-lg">
+              <span className="w-11 h-11 rounded-md bg-brand-50 text-brand-700 inline-flex items-center justify-center shrink-0">
+                <r.icon size={22} strokeWidth={1.8} />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-base font-semibold text-ink-900">{r.title}</span>
+                <span className="block text-sm text-ink-500">{r.desc}</span>
+              </span>
+              <ChevronRight size={18} className="text-ink-400 shrink-0" />
             </button>
-            <button
-              onClick={logout}
-              className="bg-blue-900 hover:bg-blue-800 active:scale-95 text-white font-bold py-4 px-5 rounded-2xl text-lg transition-all"
-            >
-              🚪
-            </button>
-          </div>
-        ) : (
-          <button
-            onClick={() => navigate('/login')}
-            className="mt-2 bg-blue-900 hover:bg-blue-800 active:scale-95 text-blue-200 font-semibold py-3 md:py-4 rounded-2xl text-base transition-all"
-          >
-            🔐 Admin Login
-          </button>
-        )}
+          ))}
+        </div>
       </div>
-    </div>
+    </Page>
   );
 }

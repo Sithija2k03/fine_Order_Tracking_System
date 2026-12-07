@@ -3,6 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
 import { useToast } from '../components/Toast';
+import { DeliveryTag, Skeleton } from '../components/ui';
+import { ArrowLeft, Check, MapPin, Play, CircleCheck, FileText, TriangleAlert, Minus, Plus } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────────────────
 // Digital sales order — opens when the picker taps Start Picking.
@@ -45,10 +47,6 @@ interface SheetOrder {
 }
 interface Sheet { order: SheetOrder; lines: Line[]; }
 
-const DELIVERY_STYLE: Record<string, string> = {
-  Pronto: 'bg-red-100 text-red-700', Transport: 'bg-purple-100 text-purple-700',
-  'Guard-Room': 'bg-amber-100 text-amber-800', Giving: 'bg-slate-100 text-slate-700',
-};
 const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
 const fmtDate = (d: string) => new Date(d.length === 10 ? d + 'T00:00:00' : d)
   .toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
@@ -124,7 +122,7 @@ export default function PickSheet() {
     try {
       await api.patch(`/orders/${orderId}/start-picking`, { picker_id: pickerId });
       await live.refresh();
-      toast('🚀 Picking started');
+      toast('Picking started');
     } catch (err: any) {
       toast(`❌ ${err.response?.data?.error || 'Could not start'}`);
     } finally { setBusy(false); }
@@ -135,7 +133,7 @@ export default function PickSheet() {
     setBusy(true);
     try {
       await api.patch(`/orders/${orderId}/end-picking`, { picker_id: pickerId, cartons: cartons ? Number(cartons) : undefined });
-      toast(`✅ ${order?.so_number} picked`);
+      toast(`${order?.so_number} picked`);
       back();
     } catch (err: any) {
       toast(`❌ ${err.response?.data?.error || 'Could not finish'}`);
@@ -145,13 +143,13 @@ export default function PickSheet() {
   const askFinish = () => (todo > 0 || short > 0 ? setConfirmFinish(true) : finish());
 
   if (live.loading) {
-    return <div className="min-h-screen bg-slate-200 p-3"><div className="max-w-3xl mx-auto h-[70vh] rounded bg-white animate-pulse" /></div>;
+    return <div className="p-3"><Skeleton className="max-w-3xl mx-auto h-[70vh]" /></div>;
   }
   if (!order) {
     return (
-      <div className="min-h-screen bg-blue-950 p-6 text-center text-blue-200">
-        <p className="mt-20">⚠ {live.error || 'Order not found'}</p>
-        <button onClick={back} className="mt-4 bg-blue-700 text-white font-bold px-5 py-3 rounded-xl">← Back</button>
+      <div className="p-6 text-center">
+        <p className="mt-16 text-sm text-ink-700 inline-flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" />{live.error || 'This order could not be found.'}</p>
+        <div><button onClick={back} className="btn btn-secondary mt-4"><ArrowLeft size={16} />Back</button></div>
       </div>
     );
   }
@@ -159,27 +157,27 @@ export default function PickSheet() {
   const cell = 'px-2 py-2.5 align-top';
 
   return (
-    <div className="min-h-screen bg-slate-200 pb-32">
+    <div className="min-h-[calc(100vh-7rem)] bg-ink-200/60 pb-32 lg:pb-28">
       {/* Top bar */}
-      <div className="sticky top-0 z-30 bg-blue-950 text-white shadow-lg">
-        <div className="max-w-3xl mx-auto flex items-center gap-3 px-3 py-2.5">
-          <button onClick={back} aria-label="Back" className="w-10 h-10 rounded-xl bg-blue-800 hover:bg-blue-700 font-bold shrink-0">←</button>
+      <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] lg:top-0 z-30 bg-white border-b border-ink-200 print:hidden">
+        <div className="max-w-3xl mx-auto flex items-center gap-2 px-2 sm:px-3 h-14">
+          <button onClick={back} aria-label="Back" className="btn btn-ghost btn-icon shrink-0"><ArrowLeft size={18} /></button>
           <div className="flex-1 min-w-0">
-            <div className="text-[10px] uppercase tracking-widest text-blue-300 font-semibold">
-              Sales Order · {pickerId ? 'tick items as you collect them' : 'view only'}
+            <div className="text-xs text-ink-500 truncate">
+              Sales order · {pickerId ? 'tick items as you collect them' : 'view only'}
             </div>
-            <div className="font-bold text-lg leading-tight truncate">{order.so_number}</div>
+            <div className="font-semibold text-base text-ink-900 leading-tight truncate tabular-nums">{order.so_number}</div>
           </div>
           {lines.length > 0 && (
-            <div className="text-right shrink-0">
-              <div className="text-xl font-bold leading-none">{done + short}<span className="text-blue-300 text-sm">/{lines.length}</span></div>
-              <div className="text-[10px] text-blue-300">items</div>
+            <div className="text-right shrink-0 pr-1">
+              <div className="text-lg font-semibold leading-none tabular-nums text-ink-900">{done + short}<span className="text-ink-400 text-sm font-normal">/{lines.length}</span></div>
+              <div className="text-[11px] text-ink-500">items</div>
             </div>
           )}
         </div>
         {lines.length > 0 && (
-          <div className="h-1.5 bg-blue-900">
-            <div className={`h-full transition-all ${short ? 'bg-amber-400' : 'bg-green-400'}`} style={{ width: `${pct}%` }} />
+          <div className="h-1 bg-ink-100">
+            <div className={`h-full transition-all ${short ? 'bg-amber-500' : 'bg-green-600'}`} style={{ width: `${pct}%` }} />
           </div>
         )}
       </div>
@@ -187,14 +185,13 @@ export default function PickSheet() {
       <div className="max-w-3xl mx-auto px-2 sm:px-3 pt-3">
         {/* Start banner (if opened before starting) */}
         {pickerId && order.status === 'ASSIGNED' && order.picker_id === pickerId && (
-          <button onClick={start} disabled={busy}
-            className="mb-3 w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 active:scale-[.99] text-white font-bold py-4 rounded-xl shadow">
-            🚀 Start Picking
+          <button onClick={start} disabled={busy} className="btn btn-primary btn-lg w-full mb-3">
+            <Play size={17} className="fill-current" /> Start picking
           </button>
         )}
 
         {/* ── The "paper" ── */}
-        <div className="bg-white shadow-md rounded-sm border border-slate-300 px-3 sm:px-6 py-4 text-[13px] text-slate-900">
+        <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900">
           <div className="text-right text-[11px] italic text-slate-500 -mt-1 mb-1">
             {pickerId ? 'Digital Copy' : 'Digital Copy · view only'}
           </div>
@@ -213,10 +210,7 @@ export default function PickSheet() {
               <Row label="Fine.Order No." value={<b>{order.so_number}</b>} />
               <Row label="Dated" value={fmtDate(order.report_date || order.created_at)} />
               <Row label="Sales Rep" value={order.sales_rep || '—'} />
-              <Row label="Delivery Type" value={
-                <span className={`inline-block px-2 py-px rounded font-bold text-xs ${DELIVERY_STYLE[order.delivery_type] || 'bg-blue-50 text-blue-700'}`}>
-                  {order.delivery_type}
-                </span>} />
+              <Row label="Delivery Type" value={<DeliveryTag type={order.delivery_type} />} />
               {order.order_type && <Row label="Note" value={order.order_type} />}
             </dl>
           </div>
@@ -226,9 +220,9 @@ export default function PickSheet() {
             <div className="flex items-center gap-2 mt-4 overflow-x-auto no-scrollbar">
               <Tab active={view === 'all'} onClick={() => setView('all')}>All {lines.length}</Tab>
               <Tab active={view === 'todo'} onClick={() => setView('todo')}>To collect {todo}</Tab>
-              {hasLocation && <Tab active={sortByLoc} onClick={() => setSortByLoc(v => !v)}>📍 By location</Tab>}
-              <span className="ml-auto shrink-0 text-xs">
-                {done > 0 && <span className="text-green-700 font-semibold">{done} ✓</span>}
+              {hasLocation && <Tab active={sortByLoc} onClick={() => setSortByLoc(v => !v)}><MapPin size={12} />By location</Tab>}
+              <span className="ml-auto shrink-0 text-xs tabular-nums">
+                {done > 0 && <span className="text-green-700 font-semibold">{done} collected</span>}
                 {short > 0 && <span className="text-amber-700 font-semibold ml-2">{short} short</span>}
               </span>
             </div>
@@ -243,14 +237,14 @@ export default function PickSheet() {
                 <th className={cell}>Description of Goods</th>
                 <th className={`${cell} text-right whitespace-nowrap`}>Qty. Unit</th>
                 {hasLocation && <th className={`${cell} hidden sm:table-cell`}>Location</th>}
-                <th className={`${cell} w-12 text-center`}>✓</th>
+                <th className={`${cell} w-12 text-center`}><Check size={14} className="inline" aria-label="Collected" /></th>
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-500">
-                    <div className="text-2xl mb-1">📋</div>
+                    <FileText size={26} strokeWidth={1.5} className="mx-auto mb-2 text-slate-400" />
                     <b>Item list not loaded for this order.</b>
                     <div className="text-xs mt-1">Admin: re-upload today's sales order report on the Orders page to add it.
                       {pickerId && ' Meanwhile pick from the printed copy.'}</div>
@@ -258,7 +252,7 @@ export default function PickSheet() {
                 </tr>
               )}
               {lines.length > 0 && shown.length === 0 && (
-                <tr><td colSpan={6} className="py-6 text-center text-green-700 font-semibold">🎉 Everything collected</td></tr>
+                <tr><td colSpan={6} className="py-6 text-center text-green-700 font-semibold">Everything collected</td></tr>
               )}
               {shown.map(l => {
                 const st = stateOf(l);
@@ -267,11 +261,11 @@ export default function PickSheet() {
                     className={`border-b border-slate-200 ${pickerId ? 'cursor-pointer active:bg-slate-100' : ''}
                       ${st === 'done' ? 'bg-green-50' : st === 'short' ? 'bg-amber-50' : ''}`}>
                     <td className={`${cell} font-bold`}>{l.line_no}.</td>
-                    {hasCode && <td className={`${cell} hidden sm:table-cell font-bold font-mono text-xs`}>{l.item_code || ''}</td>}
+                    {hasCode && <td className={`${cell} hidden sm:table-cell font-semibold text-xs tabular-nums`}>{l.item_code || ''}</td>}
                     <td className={cell}>
-                      {hasCode && l.item_code && <div className="sm:hidden font-mono text-[11px] font-bold text-slate-500">{l.item_code}</div>}
+                      {hasCode && l.item_code && <div className="sm:hidden text-[11px] font-semibold text-slate-500 tabular-nums">{l.item_code}</div>}
                       <div className={`font-bold uppercase leading-snug ${st === 'done' ? 'line-through text-slate-400' : ''}`}>{l.description}</div>
-                      {l.location && <div className="sm:hidden mt-0.5 inline-block bg-blue-50 text-blue-700 px-1.5 rounded font-mono text-[11px] font-bold">📍 {l.location}</div>}
+                      {l.location && <div className="sm:hidden mt-1 mr-3 inline-flex items-center gap-1 bg-ink-100 text-ink-700 px-1.5 h-5 rounded text-[11px] font-semibold"><MapPin size={11} />{l.location}</div>}
                       {st === 'short' && (
                         <div className="text-xs text-amber-800 font-semibold mt-1">Short: collected {fmtQty(l.picked_qty!)} of {fmtQty(l.qty)}</div>
                       )}
@@ -286,12 +280,12 @@ export default function PickSheet() {
                       <span className={`text-lg font-bold ${st === 'done' ? 'text-green-700' : ''}`}>{fmtQty(l.qty)}</span>
                       <span className="text-xs font-semibold ml-1">{l.unit || 'Pcs'}</span>
                     </td>
-                    {hasLocation && <td className={`${cell} hidden sm:table-cell font-bold font-mono text-xs`}>{l.location || ''}</td>}
+                    {hasLocation && <td className={`${cell} hidden sm:table-cell font-semibold text-xs`}>{l.location || ''}</td>}
                     <td className={`${cell} text-center`}>
                       <span className={`inline-flex w-8 h-8 rounded-md border-2 items-center justify-center text-base font-bold
                         ${st === 'done' ? 'bg-green-600 border-green-600 text-white'
                           : st === 'short' ? 'bg-amber-400 border-amber-400 text-white' : 'border-slate-400 text-transparent'}`}>
-                        {st === 'short' ? '!' : '✓'}
+                        {st === 'short' ? '!' : <Check size={18} strokeWidth={3} />}
                       </span>
                     </td>
                   </tr>
@@ -321,7 +315,7 @@ export default function PickSheet() {
               {canEdit ? (
                 <input type="number" inputMode="numeric" min={0} value={cartons} onChange={e => setCartons(e.target.value)}
                   onClick={e => e.stopPropagation()} placeholder="0"
-                  className="w-16 text-center font-bold text-base border-b-2 border-slate-400 focus:border-blue-600 focus:outline-none" />
+                  className="w-16 text-center font-bold text-base border-b-2 border-slate-400 focus:border-brand-600 focus:outline-none" />
               ) : <b>{order.cartons ?? '—'}</b>}
             </Sign>
           </div>
@@ -330,28 +324,27 @@ export default function PickSheet() {
 
       {/* Finish bar */}
       {canEdit && (
-        <div className="fixed inset-x-0 bottom-16 z-40 px-3 pb-2">
-          <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 flex items-center gap-3">
+        <div className="fixed inset-x-0 lg:left-56 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-4 z-40 px-3 pb-2 lg:pb-0 print:hidden">
+          <div className="max-w-3xl mx-auto bg-white rounded-lg shadow-pop border border-ink-200 p-2.5 pl-4 flex items-center gap-3">
             <div className="flex-1 min-w-0 text-sm">
               {lines.length > 0 ? (
                 <>
-                  <div className="font-bold text-slate-900">{done + short} of {lines.length} items</div>
-                  <div className="text-xs text-slate-500">{todo ? `${todo} still to collect` : short ? `${short} short` : 'All collected'}</div>
+                  <div className="font-semibold text-ink-900 tabular-nums">{done + short} of {lines.length} items</div>
+                  <div className="text-xs text-ink-500">{todo ? `${todo} still to collect` : short ? `${short} short` : 'All collected'}</div>
                 </>
-              ) : <div className="text-slate-500 text-xs">Finish when the order is picked</div>}
+              ) : <div className="text-ink-500 text-xs">Finish when the order is picked</div>}
             </div>
             <button onClick={askFinish} disabled={busy}
-              className={`shrink-0 font-bold px-5 py-3.5 rounded-xl text-white active:scale-95 transition-all disabled:opacity-50
-                ${todo === 0 && lines.length ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
-              ✅ Finish Picking
+              className={`btn btn-lg shrink-0 ${todo === 0 && lines.length ? 'btn-success' : 'btn-primary'}`}>
+              <CircleCheck size={18} /> Finish picking
             </button>
           </div>
         </div>
       )}
       {pickerId && ['PICKED', 'CHECKING', 'DONE'].includes(order.status) && (
         <div className="max-w-3xl mx-auto px-3 mt-3">
-          <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl px-4 py-3 text-sm font-semibold">
-            ✅ Picking completed — this copy is read-only now.
+          <div className="flex items-center gap-2 bg-green-50 border border-green-200 text-green-800 rounded-md px-3 py-2.5 text-sm">
+            <CircleCheck size={16} className="shrink-0" /> Picking completed. This copy is now read-only.
           </div>
         </div>
       )}
@@ -359,26 +352,26 @@ export default function PickSheet() {
       {/* Short-quantity dialog */}
       {shortLine && (
         <Dialog onClose={() => setShortLine(null)}>
-          <h3 className="text-lg font-bold text-slate-900">How many did you collect?</h3>
-          <p className="text-sm text-slate-600 mt-1">{shortLine.description}</p>
-          <p className="text-xs text-slate-400 mt-0.5">Ordered: {fmtQty(shortLine.qty)} {shortLine.unit || 'Pcs'}</p>
+          <h3 className="text-base font-semibold text-ink-900">How many did you collect?</h3>
+          <p className="text-sm text-ink-700 mt-1">{shortLine.description}</p>
+          <p className="text-xs text-ink-500 mt-0.5 tabular-nums">Ordered: {fmtQty(shortLine.qty)} {shortLine.unit || 'Pcs'}</p>
           <div className="flex items-center gap-2 mt-4">
             <button onClick={() => setShortQty(q => String(Math.max(0, (Number(q) || 0) - 1)))}
-              className="w-14 h-14 rounded-xl bg-slate-100 text-2xl font-bold text-slate-700">−</button>
+              aria-label="One less" className="btn btn-secondary w-14 h-14 px-0"><Minus size={20} /></button>
             <input type="number" inputMode="decimal" min={0} max={shortLine.qty} autoFocus value={shortQty}
               onChange={e => setShortQty(e.target.value)} placeholder="0"
-              className="flex-1 min-w-0 h-14 text-center text-2xl font-bold border-2 border-slate-200 rounded-xl focus:outline-none focus:border-amber-400" />
+              className="input flex-1 min-w-0 h-14 text-center text-2xl font-semibold tabular-nums" />
             <button onClick={() => setShortQty(q => String(Math.min(shortLine.qty, (Number(q) || 0) + 1)))}
-              className="w-14 h-14 rounded-xl bg-slate-100 text-2xl font-bold text-slate-700">+</button>
+              aria-label="One more" className="btn btn-secondary w-14 h-14 px-0"><Plus size={20} /></button>
           </div>
-          <p className="text-[11px] text-slate-400 mt-2">Enter 0 if none were available.</p>
+          <p className="text-xs text-ink-500 mt-2">Enter 0 if none were available.</p>
           <div className="flex gap-2 mt-4">
             {shortLine.picked_qty !== null && (
               <button onClick={() => { setPicked(shortLine, null); setShortLine(null); }}
-                className="bg-slate-100 text-slate-700 font-semibold px-4 py-3.5 rounded-xl text-sm">Clear</button>
+                className="btn btn-secondary h-11">Clear</button>
             )}
-            <button onClick={() => setShortLine(null)} className="flex-1 bg-slate-100 text-slate-700 font-semibold py-3.5 rounded-xl text-sm">Cancel</button>
-            <button onClick={saveShort} className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3.5 rounded-xl text-sm">Save short</button>
+            <button onClick={() => setShortLine(null)} className="btn btn-secondary h-11 flex-1">Cancel</button>
+            <button onClick={saveShort} className="btn h-11 flex-1 bg-amber-500 text-ink-950 hover:bg-amber-400">Save short qty</button>
           </div>
         </Dialog>
       )}
@@ -386,15 +379,15 @@ export default function PickSheet() {
       {/* Finish with missing items? */}
       {confirmFinish && (
         <Dialog onClose={() => setConfirmFinish(false)}>
-          <h3 className="text-lg font-bold text-slate-900">Finish picking {order.so_number}?</h3>
-          <div className="text-sm text-slate-600 mt-2 space-y-1">
-            {todo > 0 && <p className="text-red-700 font-semibold">⚠ {todo} item{todo === 1 ? '' : 's'} not ticked yet.</p>}
-            {short > 0 && <p className="text-amber-700 font-semibold">{short} item{short === 1 ? '' : 's'} marked short.</p>}
+          <h3 className="text-base font-semibold text-ink-900">Finish picking {order.so_number}?</h3>
+          <div className="text-sm text-ink-600 mt-2 space-y-1">
+            {todo > 0 && <p className="text-red-800 font-medium">{todo} item{todo === 1 ? '' : 's'} not ticked yet.</p>}
+            {short > 0 && <p className="text-amber-800 font-medium">{short} item{short === 1 ? '' : 's'} marked short.</p>}
             <p>The checker will see this.</p>
           </div>
           <div className="flex gap-2 mt-5">
-            <button onClick={() => setConfirmFinish(false)} className="flex-1 bg-slate-100 text-slate-700 font-semibold py-3.5 rounded-xl text-sm">Keep picking</button>
-            <button onClick={finish} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl text-sm">Finish anyway</button>
+            <button onClick={() => setConfirmFinish(false)} className="btn btn-secondary h-11 flex-1">Keep picking</button>
+            <button onClick={finish} className="btn btn-primary h-11 flex-1">Finish anyway</button>
           </div>
         </Dialog>
       )}
@@ -424,8 +417,8 @@ function Sign({ label, children }: { label: string; children: ReactNode }) {
 function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button onClick={onClick}
-      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95
-        ${active ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>
+      className={`shrink-0 inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-medium border transition-colors
+        ${active ? 'bg-ink-900 text-white border-ink-900' : 'bg-white text-ink-700 border-ink-300 hover:bg-ink-50'}`}>
       {children}
     </button>
   );
@@ -433,8 +426,8 @@ function Tab({ active, onClick, children }: { active: boolean; onClick: () => vo
 
 function Dialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[70] bg-slate-900/60 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
-      <div className="bg-white rounded-2xl w-full max-w-sm p-5 shadow-2xl" onClick={e => e.stopPropagation()}>{children}</div>
+    <div className="fixed inset-0 z-[70] bg-ink-950/50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="bg-white rounded-lg border border-ink-200 w-full max-w-sm p-5 shadow-pop" onClick={e => e.stopPropagation()}>{children}</div>
     </div>
   );
 }

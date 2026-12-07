@@ -13,7 +13,7 @@ import PickSheet from './pages/PickSheet';
 import OrdersPage from './pages/admin/OrdersPanel'
 import ApprovedOrdersPage from './pages/admin/ApprovedOrdersPage';
 import SignOffPage from './pages/admin/SignOffPage';
-import BottomNav from './components/BottomNav';
+import AppShell from './components/AppShell';
 import { ToastProvider } from './components/Toast';
 
 function ProtectedRoute({ children }: { children: ReactElement }) {
@@ -26,7 +26,7 @@ function App() {
     <AuthProvider>
       <ToastProvider>
       <BrowserRouter>
-        <div className="pb-20 print:pb-0">
+        <AppShell>
         <Routes>
           {/* Public */}
           <Route path="/" element={<RoleSelectPage />} />
@@ -47,8 +47,7 @@ function App() {
 
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
-        </div>
-        <BottomNav />
+        </AppShell>
       </BrowserRouter>
       </ToastProvider>
     </AuthProvider>

@@ -5,6 +5,8 @@ import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Skeleton, PRIORITY_TYPES } from '../components/ui';
+import { RefreshCw, FileText, Play, Inbox } from 'lucide-react';
 
 interface Order {
   id: string;
@@ -53,7 +55,7 @@ export default function PickerDashboard() {
   const openSheet = (orderId: string) => navigate(`/picker/${id}/pick/${orderId}?dept=${dept}`);
   // Start picking → straight into the digital sales order when it has an item list
   const startPicking = async (orderId: string) => {
-    const ok = await act(orderId, 'start-picking', 'PICKING', 'ASSIGNED', '🚀 Picking started');
+    const ok = await act(orderId, 'start-picking', 'PICKING', 'ASSIGNED', 'Picking started');
     if (ok) openSheet(orderId);    // always pop up the digital sales order
   };
 
@@ -61,177 +63,128 @@ export default function PickerDashboard() {
   const picking  = orders.filter(o => o.status === 'PICKING');
   const done     = orders.filter(o => ['PICKED', 'CHECKING', 'DONE'].includes(o.status));
 
-  const SizeTag = ({ size }: { size: string }) => (
-    <span className={`px-2 py-0.5 rounded-lg text-xs font-bold
-      ${size === 'S' ? 'bg-blue-100 text-blue-700' :
-        size === 'M' ? 'bg-blue-200 text-blue-800' :
-        'bg-blue-300 text-blue-900'}`}>
-      {size}
-    </span>
+  const meta = (o: Order) => (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      {o.size && <span className="tag bg-ink-100 text-ink-700">Size {o.size}</span>}
+      <DeliveryTag type={o.delivery_type} />
+    </div>
   );
-
-  const DeliveryTag = ({ type }: { type: string }) => (
-    <span className="px-2 py-0.5 bg-blue-50 text-blue-600 rounded-lg text-xs font-medium border border-blue-200">
-      {type}
-    </span>
-  );
+  const edge = (o: Order) => (PRIORITY_TYPES.includes(o.delivery_type) ? 'border-l-[3px] border-l-safety-400' : '');
 
   return (
-    <div className="min-h-screen bg-blue-950 p-4 md:p-6">
-      <div className="max-w-2xl mx-auto">
+    <Page>
+      <PersonSwitcher role="picker" dept={dept} currentId={id} />
 
-        <PersonSwitcher role="picker" dept={dept} currentId={id} />
+      <PageHeader
+        title={pickerName || 'Picker'}
+        subtitle={`Picker · ${deptLabel(dept)}`}
+        actions={
+          <button onClick={live.refresh} className="btn btn-secondary" aria-label="Refresh">
+            <RefreshCw size={15} className={live.loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        }
+      />
 
-        {/* Header */}
-        <div className="bg-blue-900 rounded-2xl p-4 md:p-6 mb-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-blue-300 text-sm">Picker Dashboard</p>
-              <h1 className="text-2xl md:text-3xl font-bold text-white mt-1">
-                👤 {pickerName || '…'}
-              </h1>
-              <p className="text-blue-400 text-sm mt-1">{deptLabel(dept)}</p>
-            </div>
-            <div className="text-right">
-              <button
-                onClick={live.refresh}
-                className="bg-blue-700 hover:bg-blue-600 active:scale-95 text-white font-bold w-12 h-12 rounded-xl text-xl transition-all mb-2 block ml-auto"
-              >
-                ↻
-              </button>
-              <button
-                onClick={() => navigate(`/pickers?dept=${dept}`)}
-                className="bg-blue-800 hover:bg-blue-700 active:scale-95 text-blue-200 text-sm font-semibold px-3 py-2 rounded-xl transition-all"
-              >
-                ← Back
-              </button>
-            </div>
+      {/* Today at a glance */}
+      <div className="panel grid grid-cols-3 divide-x divide-ink-200 mb-5">
+        {[
+          { label: 'To pick', n: assigned.length, cls: 'text-ink-900' },
+          { label: 'In progress', n: picking.length, cls: 'text-amber-700' },
+          { label: 'Completed', n: done.length, cls: 'text-green-700' },
+        ].map(x => (
+          <div key={x.label} className="px-3 py-3">
+            <div className="text-xs text-ink-500">{x.label}</div>
+            <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${x.n ? x.cls : 'text-ink-400'}`}>{x.n}</div>
           </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-3 mt-4">
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-2xl font-bold text-white">{assigned.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Assigned</div>
-            </div>
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-2xl font-bold text-yellow-300">{picking.length}</div>
-              <div className="text-blue-300 text-xs mt-1">In Progress</div>
-            </div>
-            <div className="bg-blue-800 rounded-xl p-3 text-center">
-              <div className="text-2xl font-bold text-green-300">{done.length}</div>
-              <div className="text-blue-300 text-xs mt-1">Completed</div>
-            </div>
-          </div>
-        </div>
-
-        {live.error && (
-          <div className="bg-red-600/90 text-white px-4 py-3 rounded-xl mb-4 text-sm font-semibold text-center">⚠ {live.error}</div>
-        )}
-
-        {/* Currently Picking */}
-        {picking.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">🔄 Currently Picking</h2>
-            <div className="space-y-3">
-              {picking.map(o => (
-                <div key={o.id} className="bg-yellow-50 border-2 border-yellow-300 rounded-2xl p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  {o.customer_name && <p className="text-blue-700 text-sm -mt-2 mb-3 truncate">{o.customer_name}</p>}
-                  {(o.line_count || 0) > 0 && (
-                      <div className="flex items-center gap-2 mb-2 text-sm">
-                        <div className="flex-1 h-2.5 bg-yellow-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-green-500 transition-all"
-                            style={{ width: `${Math.round(((o.lines_done || 0) / (o.line_count || 1)) * 100)}%` }} />
-                        </div>
-                        <span className="font-bold text-blue-900 shrink-0">{o.lines_done || 0}/{o.line_count} items</span>
-                      </div>
-                  )}
-                  <button onClick={() => openSheet(o.id)}
-                    className="w-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-4 rounded-xl text-base transition-all">
-                    📋 Open sales order
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Assigned Orders */}
-        {assigned.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">📋 Assigned Orders</h2>
-            <div className="space-y-3">
-              {assigned.map(o => (
-                <div key={o.id} className="bg-white rounded-2xl p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="font-bold text-blue-900 text-xl">{o.so_number}</span>
-                    <div className="flex gap-2">
-                      <SizeTag size={o.size} />
-                      <DeliveryTag type={o.delivery_type} />
-                    </div>
-                  </div>
-                  {(
-                    <div className="flex items-center justify-between gap-2 -mt-2 mb-3 text-sm">
-                      <span className="text-blue-700 truncate">{o.customer_name}</span>
-                      <button onClick={() => openSheet(o.id)} className="shrink-0 text-blue-600 font-semibold underline underline-offset-2">
-                        {(o.line_count || 0) > 0 ? `${o.line_count} item${o.line_count === 1 ? '' : 's'} · view` : 'view order'}
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    onClick={() => startPicking(o.id)}
-                    disabled={busy.has(o.id)}
-                    className="w-full bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl text-base transition-all"
-                  >
-                    🚀 Start Picking
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Completed Orders */}
-        {done.length > 0 && (
-          <div className="mb-6">
-            <h2 className="text-white font-bold text-lg mb-3">✅ Completed Today</h2>
-            <div className="space-y-2">
-              {done.map(o => (
-                <div key={o.id} className="bg-blue-900 rounded-2xl p-4 flex items-center justify-between">
-                  <span className="font-bold text-white">{o.so_number}</span>
-                  <div className="flex gap-2 items-center">
-                    <SizeTag size={o.size} />
-                    <DeliveryTag type={o.delivery_type} />
-                    <span className={`px-2 py-0.5 rounded-lg text-xs font-bold
-                      ${o.status === 'DONE' ? 'bg-green-100 text-green-700' : 'bg-blue-200 text-blue-800'}`}>
-                      {o.status}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* No orders */}
-        {live.loading && <div className="h-32 rounded-2xl bg-blue-900/60 animate-pulse" />}
-
-        {!live.loading && orders.length === 0 && (
-          <div className="bg-blue-900 rounded-2xl p-8 text-center">
-            <div className="text-5xl mb-3">⏳</div>
-            <p className="text-blue-300 text-lg">No orders assigned yet</p>
-            <p className="text-blue-400 text-sm mt-1">Check back soon</p>
-          </div>
-        )}
-
+        ))}
       </div>
-    </div>
+
+      {live.error && (
+        <div className="panel border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-4 text-sm">Could not refresh: {live.error}</div>
+      )}
+
+      {picking.length > 0 && (
+        <section className="mb-6">
+          <h2 className="text-sm font-semibold text-ink-700 mb-2">In progress</h2>
+          <div className="space-y-2.5">
+            {picking.map(o => {
+              const pct = Math.round(((o.lines_done || 0) / (o.line_count || 1)) * 100);
+              return (
+                <div key={o.id} className={`panel p-4 border-amber-300 ${edge(o)}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-lg font-semibold text-ink-900 tabular-nums">{o.so_number}</div>
+                      {o.customer_name && <div className="text-sm text-ink-500 truncate">{o.customer_name}</div>}
+                    </div>
+                    <StatusBadge status="PICKING" />
+                  </div>
+                  <div className="mt-2">{meta(o)}</div>
+                  {(o.line_count || 0) > 0 && (
+                    <div className="flex items-center gap-3 mt-3 text-sm">
+                      <div className="flex-1 h-1.5 bg-ink-100 rounded-full overflow-hidden">
+                        <div className="h-full bg-green-600 transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="text-ink-700 tabular-nums shrink-0">{o.lines_done || 0} of {o.line_count} items</span>
+                    </div>
+                  )}
+                  <button onClick={() => openSheet(o.id)} className="btn btn-primary btn-lg w-full mt-3">
+                    <FileText size={18} /> Continue picking
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {assigned.length > 0 && (
+        <section className="mb-6">
+          <h2 className="text-sm font-semibold text-ink-700 mb-2">Assigned to you</h2>
+          <div className="space-y-2.5">
+            {assigned.map(o => (
+              <div key={o.id} className={`panel p-4 ${edge(o)}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-lg font-semibold text-ink-900 tabular-nums">{o.so_number}</div>
+                    {o.customer_name && <div className="text-sm text-ink-500 truncate">{o.customer_name}</div>}
+                  </div>
+                  <button onClick={() => openSheet(o.id)} className="btn btn-sm btn-ghost text-brand-700 shrink-0">
+                    {(o.line_count || 0) > 0 ? `${o.line_count} item${o.line_count === 1 ? '' : 's'}` : 'View order'}
+                  </button>
+                </div>
+                <div className="mt-2">{meta(o)}</div>
+                <button onClick={() => startPicking(o.id)} disabled={busy.has(o.id)} className="btn btn-primary btn-lg w-full mt-3">
+                  <Play size={17} className="fill-current" /> Start picking
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {done.length > 0 && (
+        <section className="mb-6">
+          <h2 className="text-sm font-semibold text-ink-700 mb-2">Completed today</h2>
+          <div className="panel divide-y divide-ink-100">
+            {done.map(o => (
+              <div key={o.id} className="flex items-center gap-3 px-4 h-12">
+                <span className="flex-1 text-sm font-medium text-ink-900 tabular-nums">{o.so_number}</span>
+                <DeliveryTag type={o.delivery_type} />
+                <StatusBadge status={o.status} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {live.loading && <Skeleton className="h-32" />}
+
+      {!live.loading && orders.length === 0 && (
+        <div className="panel">
+          <EmptyState icon={<Inbox size={30} />} title="No orders assigned yet"
+            hint="New assignments appear here automatically." />
+        </div>
+      )}
+    </Page>
   );
 }

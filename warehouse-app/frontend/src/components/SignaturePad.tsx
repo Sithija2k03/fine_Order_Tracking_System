@@ -32,7 +32,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(({ onChange, height =
       ctx.scale(ratio, ratio);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#0b1f4d';
+      ctx.strokeStyle = '#1B2430';
       ctx.lineWidth = 2.6;
       if (old) {
         const img = new Image();
@@ -59,7 +59,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(({ onChange, height =
     const ctx = canvasRef.current!.getContext('2d')!;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 1.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#0b1f4d';
+    ctx.fillStyle = '#1B2430';
     ctx.fill();
   };
 
@@ -110,7 +110,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(({ onChange, height =
   }), [height, onChange]);
 
   return (
-    <div className="relative rounded-2xl bg-white border-2 border-dashed border-blue-300 overflow-hidden select-none">
+    <div className="relative rounded-md bg-white border border-ink-300 overflow-hidden select-none">
       <canvas
         ref={canvasRef}
         style={{ height, touchAction: 'none' }}
@@ -122,11 +122,12 @@ const SignaturePad = forwardRef<SignaturePadHandle, Props>(({ onChange, height =
         onPointerLeave={end}
       />
       {/* Signing line + hint (not part of the saved image) */}
-      <div className="pointer-events-none absolute left-6 right-6 bottom-12 border-b-2 border-blue-100" />
-      <div className="pointer-events-none absolute left-6 bottom-5 text-blue-300 text-xs font-semibold">✕ Sign above the line</div>
+      <div className="pointer-events-none absolute left-6 right-6 bottom-12 border-b border-ink-300" />
+      <div className="pointer-events-none absolute left-6 bottom-12 mb-1 text-ink-400 text-lg leading-none">×</div>
+      <div className="pointer-events-none absolute left-6 bottom-5 text-ink-400 text-xs">Sign above the line</div>
       {empty && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-blue-200 text-2xl font-semibold">
-          ✍️ Sign here
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-ink-300 text-base">
+          Sign here with your finger
         </div>
       )}
     </div>

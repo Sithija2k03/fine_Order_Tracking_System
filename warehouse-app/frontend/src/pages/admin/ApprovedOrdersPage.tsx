@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../../api/index';
+import { ArrowLeft, Download, CircleCheck } from 'lucide-react';
+import { deptLabel as labelFor } from '../../lib/dept';
+import { useToast } from '../../components/Toast';
+import { Page, PageHeader, DeliveryTag, EmptyState } from '../../components/ui';
 
 interface ApprovedOrder {
   'SO Number': string;
@@ -30,10 +34,10 @@ export default function ApprovedOrdersPage() {
   const { department } = useParams<{ department: string }>();
   const navigate = useNavigate();
   const dept = department || 'machinery';
-  const deptLabel = dept === 'machinery' ? '🔧 Machinery' : '🔩 Accessories';
+  const deptLabel = labelFor(dept);
+  const toast = useToast();
 
   const [orders, setOrders] = useState<ApprovedOrder[]>([]);
-  const [message, setMessage] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
 
   useEffect(() => { fetchApproved(); }, [dept, date]);
@@ -45,10 +49,7 @@ export default function ApprovedOrdersPage() {
     } catch (err) { console.error(err); }
   };
 
-  const showMsg = (msg: string) => {
-    setMessage(msg);
-    setTimeout(() => setMessage(''), 3000);
-  };
+  const showMsg = (msg: string) => toast(msg);
 
   const exportApproved = () => {
     if (!orders.length) { showMsg('❌ No approved orders to export'); return; }
@@ -66,136 +67,85 @@ export default function ApprovedOrdersPage() {
     a.download = `Approved_Orders_${dept}_${date}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showMsg('✅ Export downloaded');
+    showMsg('Export downloaded');
   };
 
+  const empty = (
+    <EmptyState icon={<CircleCheck size={30} />} title="No approved orders for this date"
+      hint="Orders appear here after you approve them from the Orders list." />
+  );
+
   return (
-    <div className="min-h-screen bg-blue-950 p-4 md:p-6">
-      <div className="max-w-6xl mx-auto">
+    <Page wide>
+      <PageHeader
+        back={<button onClick={() => navigate(`/admin/${dept}/orders`)} aria-label="Back to orders" className="btn btn-ghost btn-icon -ml-2"><ArrowLeft size={18} /></button>}
+        title="Approved orders"
+        subtitle={<>{deptLabel} · <span className="tabular-nums">{orders.length}</span> approved</>}
+        actions={<>
+          <input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="Date" className="input w-[9.5rem]" />
+          <button onClick={exportApproved} className="btn btn-secondary"><Download size={16} />Export CSV</button>
+        </>}
+      />
 
-        {/* Header */}
-        <div className="bg-blue-900 rounded-2xl p-4 md:p-6 mb-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => navigate(`/admin/${dept}/orders`)}
-                className="bg-blue-800 hover:bg-blue-700 active:scale-95 text-white font-semibold px-4 py-3 rounded-xl text-sm md:text-base transition-all"
-              >
-                ← Back
-              </button>
-              <div>
-                <h1 className="text-2xl md:text-3xl font-bold text-white">
-                  {deptLabel} — Approved Orders
-                </h1>
-                <p className="text-blue-300 text-sm mt-1">{orders.length} approved orders</p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2 items-center">
-              <input
-                type="date" value={date} onChange={e => setDate(e.target.value)}
-                className="px-3 py-2 bg-blue-800 text-white border border-blue-600 rounded-xl text-sm focus:outline-none"
-              />
-              <button
-                onClick={exportApproved}
-                className="bg-blue-500 hover:bg-blue-400 active:scale-95 text-white font-bold px-4 py-2 rounded-xl text-sm transition-all"
-              >
-                📥 Export CSV
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Message */}
-        {message && (
-          <div className="bg-blue-100 text-blue-900 px-4 py-3 rounded-xl mb-4 font-medium text-center">
-            {message}
-          </div>
-        )}
-
-        {/* Desktop Table */}
-        <div className="hidden md:block bg-white rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-blue-600 text-white">
-                  <th className="px-4 py-3 text-left font-semibold">SO #</th>
-                  <th className="px-4 py-3 text-left font-semibold">Size</th>
-                  <th className="px-4 py-3 text-left font-semibold">Delivery</th>
-                  <th className="px-4 py-3 text-left font-semibold">Picker</th>
-                  <th className="px-4 py-3 text-left font-semibold">Pick Time</th>
-                  <th className="px-4 py-3 text-left font-semibold">Idle Time</th>
-                  <th className="px-4 py-3 text-left font-semibold">Checker</th>
-                  <th className="px-4 py-3 text-left font-semibold">Check Time</th>
-                  <th className="px-4 py-3 text-left font-semibold">Total</th>
-                  <th className="px-4 py-3 text-left font-semibold">Approved At</th>
-                  <th className="px-4 py-3 text-left font-semibold">Approved By</th>
+      <section className="panel hidden md:block overflow-x-auto">
+        {orders.length === 0 ? empty : (
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th className="!pl-4">SO number</th><th>Size</th><th>Delivery</th><th>Picker</th>
+                <th className="!text-right">Pick</th><th className="!text-right">Idle</th><th>Checker</th>
+                <th className="!text-right">Check</th><th className="!text-right">Total</th><th>Approved at</th><th>Approved by</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((o, i) => (
+                <tr key={i}>
+                  <td className="!pl-4 font-semibold text-ink-900 tabular-nums whitespace-nowrap">{o['SO Number']}</td>
+                  <td className="text-ink-700">{o['Order Size'] || '—'}</td>
+                  <td><DeliveryTag type={o['Delivery Type']} /></td>
+                  <td className="text-ink-800 whitespace-nowrap">{o['Picker Name'] || '—'}</td>
+                  <td className="text-right tabular-nums text-ink-700">{o['Picking Duration'] || '—'}</td>
+                  <td className="text-right tabular-nums text-amber-700">{o['Idle Time'] || '—'}</td>
+                  <td className="text-ink-800 whitespace-nowrap">{o['Checker Name'] || '—'}</td>
+                  <td className="text-right tabular-nums text-ink-700">{o['Checking Duration'] || '—'}</td>
+                  <td className="text-right tabular-nums font-semibold text-ink-900">{o['Total Duration'] || '—'}</td>
+                  <td className="tabular-nums text-ink-700 whitespace-nowrap">{o['Approved At'] || '—'}</td>
+                  <td className="whitespace-nowrap">
+                    {o['Approved By']
+                      ? <span className="inline-flex items-center gap-1 text-ink-800"><CircleCheck size={14} className="text-green-600" />{o['Approved By']}</span>
+                      : <span className="text-ink-300">—</span>}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={11} className="text-center py-8 text-blue-300">
-                      No approved orders for this date
-                    </td>
-                  </tr>
-                ) : orders.map((o, i) => (
-                  <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-blue-50'}>
-                    <td className="px-4 py-3 font-bold text-blue-900">{o['SO Number']}</td>
-                    <td className="px-4 py-3 text-blue-700">{o['Order Size'] || '—'}</td>
-                    <td className="px-4 py-3 text-blue-700">{o['Delivery Type'] || '—'}</td>
-                    <td className="px-4 py-3 font-medium text-blue-800">{o['Picker Name'] || '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-blue-600">{o['Picking Duration'] || '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-orange-600">{o['Idle Time'] || '—'}</td>
-                    <td className="px-4 py-3 font-medium text-blue-800">{o['Checker Name'] || '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-blue-600">{o['Checking Duration'] || '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs font-bold text-blue-900">{o['Total Duration'] || '—'}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-green-600">{o['Approved At'] || '—'}</td>
-                    <td className="px-4 py-3">
-                      {o['Approved By'] ? (
-                        <span className="bg-green-100 text-green-700 font-bold px-2 py-1 rounded-lg text-xs whitespace-nowrap">
-                          ✅ {o['Approved By']}
-                        </span>
-                      ) : (
-                        <span className="text-blue-300 text-xs">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
 
-        {/* Mobile Cards */}
-        <div className="md:hidden space-y-3">
-          {orders.length === 0 ? (
-            <div className="text-center text-blue-300 py-8">No approved orders for this date</div>
-          ) : orders.map((o, i) => (
-            <div key={i} className="bg-white rounded-2xl p-4">
-              <div className="flex justify-between items-center mb-3">
-                <span className="font-bold text-blue-900 text-lg">{o['SO Number']}</span>
-                <span className="bg-green-100 text-green-700 px-2 py-1 rounded-lg text-xs font-bold">✅ APPROVED</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-sm text-blue-700">
-                <div><span className="font-semibold">Size:</span> {o['Order Size'] || '—'}</div>
-                <div><span className="font-semibold">Delivery:</span> {o['Delivery Type'] || '—'}</div>
-                <div><span className="font-semibold">Picker:</span> {o['Picker Name'] || '—'}</div>
-                <div><span className="font-semibold">Checker:</span> {o['Checker Name'] || '—'}</div>
-                <div><span className="font-semibold">Pick Time:</span> {o['Picking Duration'] || '—'}</div>
-                <div><span className="font-semibold">Idle:</span> <span className="text-orange-600">{o['Idle Time'] || '—'}</span></div>
-                <div><span className="font-semibold">Check Time:</span> {o['Checking Duration'] || '—'}</div>
-                <div><span className="font-semibold">Total:</span> <span className="font-bold">{o['Total Duration'] || '—'}</span></div>
-                <div><span className="font-semibold">Approved At:</span> <span className="text-green-600">{o['Approved At'] || '—'}</span></div>
-                <div>
-                  <span className="font-semibold">Approved By:</span>{' '}
-                  <span className="text-green-700 font-bold">{o['Approved By'] || '—'}</span>
+      <section className="md:hidden panel">
+        {orders.length === 0 ? empty : (
+          <ul className="divide-y divide-ink-200">
+            {orders.map((o, i) => (
+              <li key={i} className="p-3">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-[15px] font-semibold text-ink-900 tabular-nums">{o['SO Number']}</span>
+                  <DeliveryTag type={o['Delivery Type']} />
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-      </div>
-    </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs mt-2">
+                  {[
+                    ['Picker', o['Picker Name']], ['Checker', o['Checker Name']],
+                    ['Pick', o['Picking Duration']], ['Idle', o['Idle Time']],
+                    ['Check', o['Checking Duration']], ['Total', o['Total Duration']],
+                    ['Approved at', o['Approved At']], ['Approved by', o['Approved By']],
+                  ].map(([k, v]) => (
+                    <div key={k}><dt className="text-ink-500">{k}</dt><dd className={`text-ink-800 tabular-nums ${k === 'Total' ? 'font-semibold' : ''}`}>{v || '—'}</dd></div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </Page>
   );
 }

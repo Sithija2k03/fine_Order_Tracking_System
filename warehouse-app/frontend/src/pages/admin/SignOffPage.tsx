@@ -6,6 +6,8 @@ import { deptLabel } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
 import { downloadSignoffReport } from '../../lib/exportReport';
 import SignaturePad, { type SignaturePadHandle } from '../../components/SignaturePad';
+import { Page, PageHeader, DeliveryTag, EmptyState, Skeleton, Initials } from '../../components/ui';
+import { Download, ArrowLeft, Printer, ChevronRight, CircleCheck, PenLine, Eraser, ClipboardList } from 'lucide-react';
 
 interface BoardOrder { id: string; so_number: string; status: string; size: string; delivery_type: string; }
 interface BoardPicker {
@@ -79,7 +81,7 @@ export default function SignOffPage() {
               new_order_ids: p.orders.filter(o => !saved.order_ids.includes(o.id)).map(o => o.id),
             }),
           }));
-          toast(`✅ Signed by ${selected.picker_name}`);
+          toast(`Signed by ${selected.picker_name}`);
           refresh();
         }}
       />
@@ -87,82 +89,65 @@ export default function SignOffPage() {
   }
 
   return (
-    <div className="min-h-screen bg-blue-950 p-4 md:p-6">
-      <div className="max-w-2xl mx-auto">
+    <Page>
+      <PageHeader
+        title="Picker sign-off"
+        subtitle={`${deptLabel(dept)} · open a picker, let them review their orders and sign`}
+        actions={<>
+          <input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="Sign-off date" className="input w-[9.5rem]" />
+          <button onClick={async () => {
+              toast('Preparing report…', { type: 'info', ms: 1500 });
+              try { await downloadSignoffReport(dept, date); } catch (err: any) { toast(`❌ ${err.message}`); }
+            }} className="btn btn-secondary"><Download size={16} />Export</button>
+        </>}
+      />
 
-        {/* Header */}
-        <div className="bg-blue-900 rounded-2xl p-4 md:p-5 mb-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-blue-300 text-xs font-semibold uppercase tracking-widest">{deptLabel(dept)}</p>
-              <h1 className="text-2xl font-bold text-white mt-1">✍️ Picker Sign-off</h1>
-              <p className="text-blue-300 text-sm mt-1">Tap a picker, let them check the list and sign.</p>
-            </div>
-            <div className="flex flex-col items-end gap-2">
-              <input type="date" value={date} onChange={e => setDate(e.target.value)}
-                className="px-3 py-2 bg-blue-800 text-white border border-blue-600 rounded-xl text-sm focus:outline-none" />
-              <button onClick={async () => {
-                  toast('⏳ Preparing report…', { type: 'info', ms: 1500 });
-                  try { await downloadSignoffReport(dept, date); } catch (err: any) { toast(`❌ ${err.message}`); }
-                }}
-                className="bg-white hover:bg-blue-50 active:scale-95 text-blue-900 font-bold px-3 py-2 rounded-xl text-sm whitespace-nowrap">
-                📥 Export
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 mt-4">
-            <MiniStat value={counts.total}   label="Pickers"  className="text-white" />
-            <MiniStat value={counts.pending} label="To sign"  className="text-orange-300" />
-            <MiniStat value={counts.signed}  label="Signed"   className="text-green-300" />
-          </div>
-        </div>
+      <div className="panel grid grid-cols-3 divide-x divide-ink-200 mb-4">
+        <MiniStat value={counts.total}   label="Pickers with orders" className="text-ink-900" />
+        <MiniStat value={counts.pending} label="Waiting to sign"    className="text-amber-700" />
+        <MiniStat value={counts.signed}  label="Signed"             className="text-green-700" />
+      </div>
 
-        {error && <div className="bg-red-600 text-white rounded-xl px-4 py-3 mb-3 text-sm font-semibold">❌ {error}</div>}
+      {error && <div className="panel border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-3 text-sm">Could not load sign-offs: {error}</div>}
 
-        {loading && (
-          <div className="space-y-2">
-            {[0, 1, 2].map(i => <div key={i} className="h-20 rounded-2xl bg-blue-900/60 animate-pulse" />)}
-          </div>
-        )}
+      <section className="panel">
+        {loading && <div className="p-3 space-y-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-12" />)}</div>}
 
         {!loading && pickers.length === 0 && (
-          <div className="bg-blue-900 rounded-2xl p-8 text-center">
-            <div className="text-5xl mb-3">📋</div>
-            <p className="text-blue-200 font-semibold">No orders assigned to pickers{date === todayISO() ? ' today' : ' on this day'}</p>
-            <button onClick={() => navigate(`/admin/${dept}/orders`)}
-              className="mt-4 bg-blue-500 hover:bg-blue-400 text-white font-bold px-5 py-3 rounded-xl text-sm">
-              Go to Orders to assign
-            </button>
-          </div>
+          <EmptyState icon={<ClipboardList size={30} />}
+            title={`No orders assigned to pickers ${date === todayISO() ? 'today' : 'on this day'}`}
+            hint="Assign orders first, then collect each picker's signature here."
+            action={<button onClick={() => navigate(`/admin/${dept}/orders`)} className="btn btn-primary">Go to orders</button>} />
         )}
 
-        <div className="space-y-2">
+        <ul className="divide-y divide-ink-100">
           {pickers.map(p => {
             const st = statusOf(p);
             return (
-              <button key={p.picker_id} onClick={() => open(p.picker_id)}
-                className={`w-full text-left rounded-2xl p-4 flex items-center gap-3 active:scale-[.99] transition-all
-                  ${st === 'signed' ? 'bg-blue-900 hover:bg-blue-800' : 'bg-white hover:bg-blue-50'}`}>
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold shrink-0
-                  ${st === 'signed' ? 'bg-green-500/20 text-green-300' : 'bg-blue-100 text-blue-700'}`}>
-                  {st === 'signed' ? '✓' : p.picker_name[0]}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className={`font-bold text-lg truncate ${st === 'signed' ? 'text-white' : 'text-blue-900'}`}>{p.picker_name}</div>
-                  <div className={`text-sm ${st === 'signed' ? 'text-blue-300' : 'text-blue-500'}`}>
-                    {p.orders.length} order{p.orders.length === 1 ? '' : 's'}
-                    {p.signoff && <> · signed {time(p.signoff.signed_at)}</>}
+              <li key={p.picker_id}>
+                <button onClick={() => open(p.picker_id)}
+                  className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-ink-50 active:bg-ink-100">
+                  {st === 'signed'
+                    ? <span className="w-9 h-9 rounded-md bg-green-50 text-green-700 inline-flex items-center justify-center shrink-0"><CircleCheck size={18} /></span>
+                    : <Initials name={p.picker_name} className="w-9 h-9 text-sm shrink-0" />}
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-ink-900 truncate">{p.picker_name}</div>
+                    <div className="text-xs text-ink-500 tabular-nums">
+                      {p.orders.length} order{p.orders.length === 1 ? '' : 's'}
+                      {p.signoff && <> · signed at {time(p.signoff.signed_at)}</>}
+                    </div>
                   </div>
-                </div>
-                {st === 'pending' && <Badge className="bg-orange-100 text-orange-700">Sign now ›</Badge>}
-                {st === 'new'     && <Badge className="bg-amber-100 text-amber-800">+{p.new_order_ids.length} new · re-sign ›</Badge>}
-                {st === 'signed'  && <Badge className="bg-green-500/20 text-green-300">Signed</Badge>}
-              </button>
+                  {st === 'pending' && <Badge className="bg-amber-50 text-amber-800 border-amber-200">Needs signature</Badge>}
+                  {st === 'new'     && <Badge className="bg-amber-50 text-amber-800 border-amber-200">{p.new_order_ids.length} new · sign again</Badge>}
+                  {st === 'signed'  && <Badge className="bg-green-50 text-green-800 border-green-200">Signed</Badge>}
+                  <ChevronRight size={16} className="text-ink-400 shrink-0" />
+                </button>
+              </li>
             );
           })}
-        </div>
-      </div>
-    </div>
+        </ul>
+      </section>
+    </Page>
   );
 }
 
@@ -188,7 +173,7 @@ function SignSheet({ picker, dept, date, nextPicker, onBack, onOpen, onSigned }:
   const showNew = !!picker.signoff && newIds.size > 0;
 
   const save = async () => {
-    if (!pad.current || pad.current.isEmpty()) { toast('❌ Please sign in the box first'); return; }
+    if (!pad.current || pad.current.isEmpty()) { toast('❌ Sign in the box first'); return; }
     setSaving(true);
     try {
       const res = await api.post('/signoffs', {
@@ -209,87 +194,74 @@ function SignSheet({ picker, dept, date, nextPicker, onBack, onOpen, onSigned }:
   // ── Success screen — straight on to the next picker ──
   if (justSigned) {
     return (
-      <div className="min-h-screen bg-blue-950 flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-6 w-full max-w-sm text-center">
-          <div className="w-20 h-20 rounded-full bg-green-100 text-green-600 text-4xl flex items-center justify-center mx-auto">✓</div>
-          <h2 className="text-2xl font-bold text-blue-900 mt-4">Signed</h2>
-          <p className="text-blue-600 mt-1">{picker.picker_name} · {picker.orders.length} orders</p>
+      <Page>
+        <div className="panel max-w-sm mx-auto mt-6 lg:mt-16 p-6 text-center">
+          <span className="w-14 h-14 rounded-full bg-green-50 text-green-700 inline-flex items-center justify-center"><CircleCheck size={30} /></span>
+          <h2 className="text-lg font-semibold text-ink-900 mt-3">Signature saved</h2>
+          <p className="text-sm text-ink-500 mt-1">{picker.picker_name} · {picker.orders.length} orders</p>
           <div className="flex flex-col gap-2 mt-6">
             {nextPicker && (
-              <button onClick={() => onOpen(nextPicker.picker_id)}
-                className="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-4 rounded-xl text-base transition-all">
-                Next: {nextPicker.picker_name} ›
+              <button onClick={() => onOpen(nextPicker.picker_id)} className="btn btn-primary btn-lg">
+                Next: {nextPicker.picker_name}<ChevronRight size={18} />
               </button>
             )}
-            <button onClick={onBack}
-              className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold py-3 rounded-xl text-sm">
-              {nextPicker ? 'Back to list' : '✓ All done — back to list'}
+            <button onClick={onBack} className="btn btn-secondary h-11">
+              {nextPicker ? 'Back to list' : 'All pickers signed · back to list'}
             </button>
           </div>
         </div>
-      </div>
+      </Page>
     );
   }
 
   return (
-    <div className="min-h-screen bg-blue-950 md:p-6 print:bg-white print:p-0">
-      <div className="max-w-2xl mx-auto bg-white md:rounded-3xl min-h-screen md:min-h-0 flex flex-col print:rounded-none">
+    <div className="lg:py-6 lg:px-5 print:p-0">
+      <div className="max-w-3xl mx-auto bg-white lg:border lg:border-ink-200 lg:rounded-lg lg:shadow-panel min-h-[calc(100vh-7rem)] lg:min-h-0 flex flex-col print:border-0">
 
-        {/* Top bar */}
-        <div className="flex items-center gap-3 p-4 border-b border-blue-100 print:hidden">
-          <button onClick={onBack} className="w-10 h-10 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold shrink-0">←</button>
+        <div className="flex items-center gap-3 px-3 sm:px-4 h-14 border-b border-ink-200 print:hidden">
+          <button onClick={onBack} aria-label="Back to sign-off list" className="btn btn-ghost btn-icon"><ArrowLeft size={18} /></button>
           <div className="flex-1 min-w-0">
-            <p className="text-blue-400 text-[11px] font-semibold uppercase tracking-widest">Order acknowledgement</p>
-            <h1 className="text-xl font-bold text-blue-900 truncate">{picker.picker_name}</h1>
+            <p className="text-xs text-ink-500">Order acknowledgement</p>
+            <h1 className="text-base font-semibold text-ink-900 truncate leading-tight">{picker.picker_name}</h1>
           </div>
           {!signing && (
-            <button onClick={() => window.print()}
-              className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-3 py-2 rounded-xl text-sm">🖨 Print</button>
+            <button onClick={() => window.print()} className="btn btn-secondary"><Printer size={16} />Print</button>
           )}
         </div>
 
-        {/* Printable heading */}
         <div className="hidden print:block px-6 pt-6">
-          <h1 className="text-2xl font-bold">FINE Enterprises — Order Acknowledgement</h1>
+          <h1 className="text-xl font-semibold">FINE Enterprises · Order acknowledgement</h1>
           <p className="mt-1">Picker: <b>{picker.picker_name}</b></p>
         </div>
 
-        <div className="p-4 md:p-6 flex-1">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-blue-600 mb-3">
-            <span>📅 {dateText(date)}</span>
-            <span>{deptLabel(dept)}</span>
-            <span className="font-bold text-blue-900">{picker.orders.length} orders</span>
-          </div>
+        <div className="p-3 sm:p-5 flex-1">
+          <dl className="grid grid-cols-3 gap-3 text-sm mb-4">
+            <div><dt className="text-xs text-ink-500">Date</dt><dd className="text-ink-900">{dateText(date)}</dd></div>
+            <div><dt className="text-xs text-ink-500">Department</dt><dd className="text-ink-900">{deptLabel(dept)}</dd></div>
+            <div><dt className="text-xs text-ink-500">Orders</dt><dd className="text-ink-900 font-semibold tabular-nums">{picker.orders.length}</dd></div>
+          </dl>
 
           {showNew && signing && (
-            <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2 text-sm mb-3">
-              Signed earlier at {time(picker.signoff!.signed_at)} — <b>{newIds.size} new order{newIds.size === 1 ? '' : 's'}</b> assigned since. Please sign again for the full list.
+            <div className="border border-amber-200 bg-amber-50 text-amber-900 rounded-md px-3 py-2 text-sm mb-3">
+              Signed earlier at {time(picker.signoff!.signed_at)}. <b className="font-semibold">{newIds.size} new order{newIds.size === 1 ? '' : 's'}</b> assigned since, so please sign again for the full list.
             </div>
           )}
 
-          {/* Order list */}
-          <div className="border border-blue-100 rounded-2xl overflow-hidden">
-            <table className="w-full text-sm">
+          <div className="border border-ink-200 rounded-md overflow-hidden">
+            <table className="tbl">
               <thead>
-                <tr className="bg-blue-50 text-blue-500 text-xs text-left">
-                  <th className="px-3 py-2 w-8">#</th>
-                  <th className="px-3 py-2">SO Number</th>
-                  <th className="px-3 py-2 text-center">Size</th>
-                  <th className="px-3 py-2">Delivery</th>
-                </tr>
+                <tr><th className="w-10">#</th><th>SO number</th><th>Size</th><th>Delivery</th></tr>
               </thead>
               <tbody>
                 {picker.orders.map((o, i) => (
-                  <tr key={o.id} className={`border-t border-blue-50 ${showNew && newIds.has(o.id) ? 'bg-amber-50' : ''}`}>
-                    <td className="px-3 py-2.5 text-blue-300 font-mono text-xs">{i + 1}</td>
-                    <td className="px-3 py-2.5 font-bold text-blue-900">
+                  <tr key={o.id} className={showNew && newIds.has(o.id) ? '[&>td]:bg-amber-50' : ''}>
+                    <td className="text-ink-400 tabular-nums">{i + 1}</td>
+                    <td className="font-semibold text-ink-900 tabular-nums">
                       {o.so_number}
-                      {showNew && newIds.has(o.id) && (
-                        <span className="ml-2 bg-amber-200 text-amber-900 text-[10px] font-bold px-1.5 py-0.5 rounded">NEW</span>
-                      )}
+                      {showNew && newIds.has(o.id) && <span className="tag bg-amber-200 text-amber-900 ml-2">New</span>}
                     </td>
-                    <td className="px-3 py-2.5 text-center font-semibold text-blue-700">{o.size}</td>
-                    <td className="px-3 py-2.5 text-blue-600">{o.delivery_type}</td>
+                    <td className="text-ink-700">{o.size || '—'}</td>
+                    <td><DeliveryTag type={o.delivery_type} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -298,51 +270,44 @@ function SignSheet({ picker, dept, date, nextPicker, onBack, onOpen, onSigned }:
 
           {signing ? (
             <div className="mt-5">
-              <p className="text-blue-900 text-sm mb-2">
-                I, <b>{picker.picker_name}</b>, confirm I have received the <b>{picker.orders.length}</b> order{picker.orders.length === 1 ? '' : 's'} above for picking.
+              <p className="text-sm text-ink-700 mb-2">
+                I, <b className="font-semibold text-ink-900">{picker.picker_name}</b>, confirm I have received the <b className="font-semibold text-ink-900">{picker.orders.length}</b> order{picker.orders.length === 1 ? '' : 's'} above for picking.
               </p>
               <SignaturePad ref={pad} onChange={setHasInk} />
             </div>
           ) : (
             <div className="mt-5">
-              <p className="text-blue-500 text-xs font-semibold uppercase tracking-widest mb-2">Signature</p>
-              <div className="border border-blue-100 rounded-2xl p-3 bg-white">
+              <p className="text-xs text-ink-500 mb-1.5">Signature</p>
+              <div className="border border-ink-200 rounded-md p-3 bg-white">
                 {record?.signature
                   ? <img src={record.signature} alt={`Signature of ${picker.picker_name}`} className="max-h-40 mx-auto" />
-                  : <div className="h-32 animate-pulse bg-blue-50 rounded-xl" />}
+                  : <Skeleton className="h-32" />}
               </div>
-              <p className="text-blue-600 text-sm mt-2">
-                ✓ Signed at <b>{time(picker.signoff!.signed_at)}</b>
+              <p className="text-sm text-ink-600 mt-2 flex items-center gap-1.5">
+                <CircleCheck size={15} className="text-green-600" />
+                Signed at <b className="font-semibold text-ink-900">{time(picker.signoff!.signed_at)}</b>
                 {picker.signoff!.signed_by && <> · collected by {picker.signoff!.signed_by}</>}
               </p>
             </div>
           )}
         </div>
 
-        {/* Sticky actions */}
-        <div className="sticky bottom-16 md:bottom-0 bg-white border-t border-blue-100 p-4 flex gap-2 print:hidden md:rounded-b-3xl">
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 bg-white border-t border-ink-200 p-3 sm:px-5 flex gap-2 print:hidden lg:rounded-b-lg">
           {signing ? (
             <>
-              <button onClick={() => pad.current?.clear()} disabled={!hasInk || saving}
-                className="bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 font-semibold px-5 py-4 rounded-xl text-sm">
-                Clear
-              </button>
+              <button onClick={() => pad.current?.clear()} disabled={!hasInk || saving} className="btn btn-secondary h-12"><Eraser size={16} />Clear</button>
               {status === 'signed' && (
-                <button onClick={() => setSigning(false)}
-                  className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-4 py-4 rounded-xl text-sm">Cancel</button>
+                <button onClick={() => setSigning(false)} className="btn btn-secondary h-12">Cancel</button>
               )}
-              <button onClick={save} disabled={!hasInk || saving}
-                className="flex-1 bg-green-600 hover:bg-green-700 active:scale-95 disabled:bg-green-300 text-white font-bold py-4 rounded-xl text-base transition-all">
-                {saving ? 'Saving…' : '✅ Confirm & Save'}
+              <button onClick={save} disabled={!hasInk || saving} className="btn btn-success btn-lg flex-1">
+                <CircleCheck size={18} />{saving ? 'Saving…' : 'Confirm and save'}
               </button>
             </>
           ) : (
             <>
-              <button onClick={() => setSigning(true)}
-                className="bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-4 py-4 rounded-xl text-sm">Re-sign</button>
-              <button onClick={() => (nextPicker ? onOpen(nextPicker.picker_id) : onBack())}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-4 rounded-xl text-base transition-all">
-                {nextPicker ? `Next: ${nextPicker.picker_name} ›` : 'Back to list'}
+              <button onClick={() => setSigning(true)} className="btn btn-secondary h-12"><PenLine size={16} />Sign again</button>
+              <button onClick={() => (nextPicker ? onOpen(nextPicker.picker_id) : onBack())} className="btn btn-primary btn-lg flex-1">
+                {nextPicker ? <>Next: {nextPicker.picker_name}<ChevronRight size={18} /></> : 'Back to list'}
               </button>
             </>
           )}
@@ -354,13 +319,13 @@ function SignSheet({ picker, dept, date, nextPicker, onBack, onOpen, onSigned }:
 
 function MiniStat({ value, label, className }: { value: number; label: string; className: string }) {
   return (
-    <div className="bg-blue-800 rounded-xl p-2.5 text-center">
-      <div className={`text-xl font-bold ${className}`}>{value}</div>
-      <div className="text-blue-300 text-[11px]">{label}</div>
+    <div className="px-3 py-3">
+      <div className="text-xs text-ink-500 truncate">{label}</div>
+      <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${className}`}>{value}</div>
     </div>
   );
 }
 
 function Badge({ className, children }: { className: string; children: ReactNode }) {
-  return <span className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold ${className}`}>{children}</span>;
+  return <span className={`tag border shrink-0 ${className}`}>{children}</span>;
 }

@@ -1,49 +1,28 @@
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-
+import { ChevronRight } from 'lucide-react';
+import { DEPARTMENTS, rememberDept } from '../lib/dept';
+import { Page } from '../components/ui';
 
 export default function DepartmentSelectPage() {
   const navigate = useNavigate();
-  const { logout } = useAuth();
-
   return (
-    <div className="min-h-screen bg-blue-950 flex flex-col items-center justify-center p-4 md:p-6">
-      <div className="text-center mb-8 md:mb-12">
-        <div className="text-5xl md:text-6xl mb-3">⚙️</div>
-        <h1 className="text-3xl md:text-4xl font-bold text-white">Admin Panel</h1>
-        <p className="text-blue-300 mt-2 text-base md:text-lg">Select a Department</p>
-      </div>
-
-      <div className="flex flex-col gap-4 w-full max-w-xs md:max-w-sm lg:max-w-md">
-        <button
-          onClick={() => navigate('/admin/machinery/orders')}
-          className="bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold py-6 md:py-8 rounded-2xl text-xl md:text-2xl shadow-lg transition-all"
-        >
-          🔧 Machinery
-        </button>
-
-        <button
-          onClick={() => navigate('/admin/assembly/orders')}
-          className="bg-blue-800 hover:bg-blue-700 active:scale-95 text-white font-bold py-6 md:py-8 rounded-2xl text-xl md:text-2xl shadow-lg transition-all"
-        >
-          🔩 Accessories
-        </button>
-
-        <div className="flex gap-3 mt-2">
-          <button
-            onClick={() => navigate('/')}
-            className="flex-1 bg-blue-900 hover:bg-blue-800 active:scale-95 text-blue-200 font-semibold py-3 rounded-2xl text-base transition-all"
-          >
-            ← Home
-          </button>
-          <button
-            onClick={logout}
-            className="bg-red-600 hover:bg-red-700 active:scale-95 text-white font-semibold py-3 px-5 rounded-2xl text-base transition-all"
-          >
-            🚪 Logout
-          </button>
+    <Page>
+      <div className="max-w-lg mx-auto lg:mt-10">
+        <h1 className="text-xl font-semibold text-ink-900">Choose a department</h1>
+        <p className="text-sm text-ink-500 mt-1">You can switch at any time from the department control.</p>
+        <div className="panel mt-5 divide-y divide-ink-200">
+          {DEPARTMENTS.map(d => (
+            <button key={d.value} onClick={() => { rememberDept(d.value); navigate(`/admin/${d.value}/orders`); }}
+              className="w-full flex items-center gap-4 px-4 py-4 text-left hover:bg-ink-50 active:bg-ink-100 first:rounded-t-lg last:rounded-b-lg">
+              <span className="w-11 h-11 rounded-md bg-ink-100 text-ink-700 font-semibold inline-flex items-center justify-center shrink-0">
+                {d.label[0]}
+              </span>
+              <span className="flex-1 text-base font-semibold text-ink-900">{d.label}</span>
+              <ChevronRight size={18} className="text-ink-400" />
+            </button>
+          ))}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
