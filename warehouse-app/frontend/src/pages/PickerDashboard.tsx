@@ -5,7 +5,7 @@ import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
-import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Skeleton, StatCard, Avatar, PRIORITY_TYPES } from '../components/ui';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Skeleton, StatCard, ZoomAvatar, PRIORITY_TYPES } from '../components/ui';
 import { photoUrl } from '../lib/photo';
 import { RefreshCw, FileText, Play, Inbox, ListTodo, PackageSearch, CircleCheck } from 'lucide-react';
 
@@ -77,7 +77,7 @@ export default function PickerDashboard() {
       <PersonSwitcher role="picker" dept={dept} currentId={id} />
 
       <PageHeader
-        back={<Avatar name={pickerName} src={id ? photoUrl('picker', id, live.data?.photoAt) : null} className="w-12 h-12 text-base shrink-0 mr-1" />}
+        back={<span className="mr-1"><ZoomAvatar name={pickerName} src={id ? photoUrl('picker', id, live.data?.photoAt) : null} caption={`Picker · ${deptLabel(dept)}`} className="w-14 h-14 text-base" /></span>}
         title={pickerName || 'Picker'}
         subtitle={`Picker · ${deptLabel(dept)}`}
         actions={

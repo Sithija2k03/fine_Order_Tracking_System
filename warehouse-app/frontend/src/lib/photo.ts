@@ -6,8 +6,9 @@ export type PersonRole = 'picker' | 'checker';
 export const photoUrl = (role: PersonRole, id: string, photoAt?: string | number | null) =>
   photoAt ? `${api.defaults.baseURL}/photos/${role}/${id}?v=${photoAt}` : null;
 
-// Centre-crop to a square and shrink to a small JPEG before uploading (~15–30 KB).
-export async function squareJpeg(file: File, size = 320): Promise<string> {
+// Centre-crop to a square and shrink to a JPEG before uploading (640 px, ~40–90 KB)
+// — sharp enough to show enlarged, small enough for slow phone connections.
+export async function squareJpeg(file: File, size = 640): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

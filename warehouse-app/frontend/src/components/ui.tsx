@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react';
-import { Zap } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Zap, X } from 'lucide-react';
 
 // Shared building blocks for the warehouse UI: status tags, delivery tags,
 // page headers, empty states and dialogs. One place to keep the look consistent.
@@ -173,5 +173,44 @@ export function StatCard({ label, value, tone, icon, sub, share, active, onClick
         </div>
       )}
     </Tag>
+  );
+}
+
+// Avatar that opens the photo full size when tapped (only if there is a photo)
+export function ZoomAvatar({ name, src, className = '', caption }: {
+  name?: string | null; src?: string | null; className?: string; caption?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!src) return <Avatar name={name} src={null} className={className} />;
+  return (
+    <>
+      <button onClick={() => setOpen(true)} aria-label={`View photo of ${name || 'this person'}`}
+        className="shrink-0 rounded-full hover:ring-4 hover:ring-brand-200 transition-shadow">
+        <Avatar name={name} src={src} className={className} />
+      </button>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label={`Photo of ${name || ''}`}
+          className="fixed inset-0 z-[90] bg-ink-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-[toastIn_.15s_ease-out]"
+          onClick={() => setOpen(false)}>
+          <button onClick={() => setOpen(false)} aria-label="Close"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 text-white hover:bg-white/20 inline-flex items-center justify-center mt-[env(safe-area-inset-top)]">
+            <X size={20} />
+          </button>
+          <img src={src} alt={name || ''} onClick={e => e.stopPropagation()}
+            className="w-[min(80vw,26rem)] aspect-square object-cover rounded-2xl shadow-pop ring-4 ring-white/90 bg-ink-100" />
+          <div className="mt-4 text-center text-white" onClick={e => e.stopPropagation()}>
+            <div className="text-lg font-semibold">{name}</div>
+            {caption && <div className="text-sm text-ink-300 mt-0.5">{caption}</div>}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

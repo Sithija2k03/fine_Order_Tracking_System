@@ -6,7 +6,7 @@ import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
-import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Dialog, StatCard, Avatar, PRIORITY_TYPES } from '../components/ui';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Dialog, StatCard, ZoomAvatar, PRIORITY_TYPES } from '../components/ui';
 import { photoUrl } from '../lib/photo';
 import { RefreshCw, FileText, TriangleAlert, Search, CircleCheck, UserPlus, Inbox, PackageCheck, Users } from 'lucide-react';
 
@@ -185,7 +185,7 @@ export default function CheckerDashboard() {
       <PersonSwitcher role="checker" dept={dept} currentId={id} />
 
       <PageHeader
-        back={<Avatar name={checkerName} src={id ? photoUrl('checker', id, d?.photoAt) : null} className="w-12 h-12 text-base shrink-0 mr-1" />}
+        back={<span className="mr-1"><ZoomAvatar name={checkerName} src={id ? photoUrl('checker', id, d?.photoAt) : null} caption={`Checker · ${deptLabel(dept)}`} className="w-14 h-14 text-base" /></span>}
         title={checkerName || 'Checker'}
         subtitle={`Checker · ${deptLabel(dept)}`}
         actions={
