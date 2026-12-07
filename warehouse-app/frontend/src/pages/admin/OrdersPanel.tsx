@@ -6,10 +6,11 @@ import { useLive } from '../../lib/useLive';
 import { deptLabel as labelFor } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
 import { downloadSignoffReport } from '../../lib/exportReport';
-import { Page, StatusBadge, DeliveryTag, Dialog, EmptyState, Skeleton, PRIORITY_TYPES } from '../../components/ui';
+import { Page, StatusBadge, DeliveryTag, Dialog, EmptyState, Skeleton, StatCard, PRIORITY_TYPES } from '../../components/ui';
 import {
   Upload, PenLine, Download, Plus, Search, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Undo2, Ban, X, Zap,
   ChevronRight, FileText, TriangleAlert, Sparkles, CircleCheck, Hourglass, Inbox,
+  ClipboardList, PackageSearch, PackageCheck,
 } from 'lucide-react';
 
 interface Order {
@@ -51,14 +52,14 @@ const UNASSIGN = '__unassign';
 const NO_ORDERS: Order[] = [];
 const NO_PICKERS: Picker[] = [];
 
-// The status strip doubles as filters — tap a stage to show only those orders
+// KPI cards double as filters — tap a card to show only those orders
 const FILTERS = [
-  { key: 'all',        label: 'All orders',  bar: 'bg-ink-700',    test: () => true },
-  { key: 'unassigned', label: 'Unassigned',  bar: 'bg-ink-400',    test: (o: Order) => o.status === 'UNASSIGNED' },
-  { key: 'progress',   label: 'In progress', bar: 'bg-amber-500',  test: (o: Order) => ['ASSIGNED', 'PICKING'].includes(o.status) },
-  { key: 'picked',     label: 'Picked',      bar: 'bg-violet-500', test: (o: Order) => ['PICKED', 'CHECKING'].includes(o.status) },
-  { key: 'done',       label: 'Done',        bar: 'bg-green-600',  test: (o: Order) => o.status === 'DONE' },
-  { key: 'cancelled',  label: 'Cancelled',   bar: 'bg-red-600',    test: (o: Order) => o.status === 'CANCELLED' },
+  { key: 'all',        label: 'Total orders', tone: 'ink',    icon: ClipboardList, test: () => true },
+  { key: 'unassigned', label: 'Unassigned',   tone: 'slate',  icon: Inbox,         test: (o: Order) => o.status === 'UNASSIGNED' },
+  { key: 'progress',   label: 'In progress',  tone: 'amber',  icon: PackageSearch, test: (o: Order) => ['ASSIGNED', 'PICKING'].includes(o.status) },
+  { key: 'picked',     label: 'Picked',       tone: 'violet', icon: PackageCheck,  test: (o: Order) => ['PICKED', 'CHECKING'].includes(o.status) },
+  { key: 'done',       label: 'Done',         tone: 'green',  icon: CircleCheck,   test: (o: Order) => o.status === 'DONE' },
+  { key: 'cancelled',  label: 'Cancelled',    tone: 'red',    icon: Ban,           test: (o: Order) => o.status === 'CANCELLED' },
 ] as const;
 type FilterKey = typeof FILTERS[number]['key'];
 
@@ -546,25 +547,21 @@ export default function OrdersPage() {
         </div>
       </div>
 
-      {/* Order pipeline — each stage is also a filter */}
-      <div className="panel grid grid-cols-3 lg:grid-cols-6 mb-4 overflow-hidden" role="tablist" aria-label="Filter by stage">
-        {FILTERS.map((f, i) => {
-          const active = filter === f.key;
-          const flow = i >= 1 && i <= 4;
+      {/* KPI cards — each one is also a filter */}
+      <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 mb-4" aria-label="Filter by stage">
+        {FILTERS.map(f => {
+          const n = counts[f.key];
+          const live = counts.all - counts.cancelled;
+          const pct = f.key === 'all'
+            ? (live ? Math.round((counts.done / live) * 100) : 0)
+            : (counts.all ? Math.round((n / counts.all) * 100) : 0);
           return (
-            <button key={f.key} role="tab" aria-selected={active}
-              onClick={() => setFilter(active && f.key !== 'all' ? 'all' : f.key)}
-              className={`relative text-left px-3 lg:px-4 py-2.5 lg:py-3 border-ink-200 transition-colors
-                ${i % 3 !== 2 ? 'border-r' : 'lg:border-r'} ${i < 3 ? 'border-b lg:border-b-0' : ''} ${i === 5 ? 'lg:border-r-0' : ''}
-                ${active ? 'bg-ink-50' : 'hover:bg-ink-50/60'}`}>
-              <span className={`absolute inset-x-0 top-0 h-[3px] ${active ? f.bar : 'bg-transparent'}`} />
-              <span className="flex items-center gap-1.5 text-xs text-ink-500">
-                <span className={`w-1.5 h-1.5 rounded-full ${f.bar}`} />{f.label}
-              </span>
-              <span className={`block text-xl lg:text-[1.75rem] font-semibold tabular-nums mt-1 leading-none
-                ${f.key === 'cancelled' && counts[f.key] ? 'text-red-700' : 'text-ink-900'}`}>{counts[f.key]}</span>
-              {flow && i < 4 && <ChevronRight size={14} className="hidden lg:block absolute -right-[7px] top-1/2 -translate-y-1/2 z-10 bg-white text-ink-300 rounded-full" />}
-            </button>
+            <StatCard key={f.key} label={f.label} value={n} tone={f.tone}
+              icon={<f.icon size={17} strokeWidth={2} />}
+              sub={f.key === 'all' ? `${pct}% completed` : <span className="max-sm:hidden">{pct}% of orders</span>}
+              share={pct}
+              active={filter === f.key && f.key !== 'all'}
+              onClick={() => setFilter(filter === f.key && f.key !== 'all' ? 'all' : f.key)} />
           );
         })}
       </div>
@@ -662,7 +659,7 @@ export default function OrdersPage() {
       <section className="panel">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2 p-3 border-b border-ink-200">
-          <div className="relative flex-1 min-w-[12rem] md:flex-none md:w-64">
+          <div className="relative basis-full sm:basis-auto sm:flex-1 sm:min-w-[12rem] md:flex-none md:w-64">
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400 pointer-events-none" />
             <input type="search" value={search} onChange={e => setSearch(e.target.value)}
               placeholder="Search SO number" aria-label="Search SO number" className="input pl-8" />

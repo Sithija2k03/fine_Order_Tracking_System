@@ -6,8 +6,9 @@ import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
-import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Dialog, PRIORITY_TYPES } from '../components/ui';
-import { RefreshCw, FileText, TriangleAlert, Search, CircleCheck, UserPlus, Inbox } from 'lucide-react';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Dialog, StatCard, Avatar, PRIORITY_TYPES } from '../components/ui';
+import { photoUrl } from '../lib/photo';
+import { RefreshCw, FileText, TriangleAlert, Search, CircleCheck, UserPlus, Inbox, PackageCheck, Users } from 'lucide-react';
 
 interface Order {
   id: string;
@@ -28,13 +29,14 @@ interface Order {
 
 interface CheckerData {
   checkerName: string;
+  photoAt?: number | null;
   availableOrders: Order[];
   needSecondChecker: Order[];
   myOrders: Order[];
   myOrdersAsChecker2: Order[];
   doneOrders: Order[];
 }
-type ListKey = Exclude<keyof CheckerData, 'checkerName'>;
+type ListKey = Exclude<keyof CheckerData, 'checkerName' | 'photoAt'>;
 
 // Picker's notes from the digital sales order: items short or not ticked
 function ShortNote({ o }: { o: Order }) {
@@ -183,6 +185,7 @@ export default function CheckerDashboard() {
       <PersonSwitcher role="checker" dept={dept} currentId={id} />
 
       <PageHeader
+        back={<Avatar name={checkerName} src={id ? photoUrl('checker', id, d?.photoAt) : null} className="w-12 h-12 text-base shrink-0 mr-1" />}
         title={checkerName || 'Checker'}
         subtitle={`Checker · ${deptLabel(dept)}`}
         actions={
@@ -192,18 +195,11 @@ export default function CheckerDashboard() {
         }
       />
 
-      <div className="panel grid grid-cols-4 divide-x divide-ink-200 mb-5">
-        {[
-          { label: 'Ready', n: availableOrders.length, cls: 'text-ink-900' },
-          { label: 'Need 2nd', n: needSecondChecker.length, cls: 'text-violet-700' },
-          { label: 'Checking', n: myOrders.length + myOrdersAsChecker2.length, cls: 'text-indigo-700' },
-          { label: 'Done', n: doneOrders.length, cls: 'text-green-700' },
-        ].map(x => (
-          <div key={x.label} className="px-3 py-3">
-            <div className="text-xs text-ink-500 truncate">{x.label}</div>
-            <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${x.n ? x.cls : 'text-ink-400'}`}>{x.n}</div>
-          </div>
-        ))}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-5">
+        <StatCard compact label="Ready to check" value={availableOrders.length} tone="sky" icon={<PackageCheck size={16} />} />
+        <StatCard compact label="Need 2nd checker" value={needSecondChecker.length} tone="violet" icon={<Users size={16} />} />
+        <StatCard compact label="Checking now" value={myOrders.length + myOrdersAsChecker2.length} tone="amber" icon={<Search size={16} />} />
+        <StatCard compact label="Done today" value={doneOrders.length} tone="green" icon={<CircleCheck size={16} />} />
       </div>
 
       {live.error && (

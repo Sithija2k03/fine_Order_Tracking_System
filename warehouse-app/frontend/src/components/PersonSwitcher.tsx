@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLive, prefetch } from '../lib/useLive';
+import { Avatar } from './ui';
+import { photoUrl } from '../lib/photo';
 
 // Horizontal strip of names at the top of a picker/checker dashboard.
 // One tap jumps straight to another person — no going back through menus.
 
-interface Person { id: string; name: string; assigned_count?: number; picking_count?: number; }
+interface Person { id: string; name: string; assigned_count?: number; picking_count?: number; photo_at?: string | null; }
 
 export default function PersonSwitcher({ role, dept, currentId }: {
   role: 'picker' | 'checker'; dept: string; currentId?: string;
@@ -32,6 +34,7 @@ export default function PersonSwitcher({ role, dept, currentId }: {
               aria-current={active ? 'page' : undefined}
               className={`relative shrink-0 inline-flex items-center gap-1.5 h-10 px-3 text-sm transition-colors
                 ${active ? 'text-ink-900 font-semibold' : 'text-ink-500 hover:text-ink-800'}`}>
+              <Avatar name={p.name} src={photoUrl(role, p.id, p.photo_at)} className={`w-6 h-6 text-[10px] ${active ? '' : 'opacity-80'}`} />
               {p.name}
               {todo > 0 && (
                 <span className={`min-w-5 h-5 px-1 inline-flex items-center justify-center rounded text-[11px] font-semibold tabular-nums

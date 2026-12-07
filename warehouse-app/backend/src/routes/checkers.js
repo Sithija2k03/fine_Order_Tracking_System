@@ -8,7 +8,10 @@ router.get('/', async (req, res) => {
   const { department } = req.query;
   try {
     const result = await pool.query(
-      'SELECT id, name, department FROM checkers WHERE active = true AND department = $1 ORDER BY name',
+      `SELECT c.id, c.name, c.department, (EXTRACT(EPOCH FROM ph.updated_at) * 1000)::bigint AS photo_at
+         FROM checkers c
+         LEFT JOIN person_photos ph ON ph.role = 'checker' AND ph.person_id = c.id::text
+        WHERE c.active = true AND c.department = $1 ORDER BY c.name`,
       [department || 'machinery']
     );
     res.json(result.rows);
@@ -45,7 +48,9 @@ router.delete('/:id', auth, async (req, res) => {
 router.get('/:id/orders', async (req, res) => {
   try {
     const q_checker = pool.query(
-      'SELECT name FROM checkers WHERE id = $1', [req.params.id]
+      `SELECT c.name, (EXTRACT(EPOCH FROM ph.updated_at) * 1000)::bigint AS photo_at FROM checkers c
+         LEFT JOIN person_photos ph ON ph.role = 'checker' AND ph.person_id = c.id::text
+        WHERE c.id = $1`, [req.params.id]
     );
 
     // Orders ready to be checked (PICKED status)
@@ -145,6 +150,7 @@ router.get('/:id/orders', async (req, res) => {
 
     res.json({
       checkerName: checker.rows[0].name,
+      photoAt: checker.rows[0].photo_at ? Number(checker.rows[0].photo_at) : null,
       availableOrders: available.rows,
       needSecondChecker: needSecond.rows,
       myOrders: mine.rows,

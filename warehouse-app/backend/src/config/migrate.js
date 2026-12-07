@@ -71,6 +71,16 @@ const STATEMENTS = [
    )`,
   `CREATE INDEX IF NOT EXISTS idx_order_lines_order ON order_lines (order_id, line_no)`,
 
+  // Profile photos for pickers / checkers (role = 'picker' | 'checker')
+  `CREATE TABLE IF NOT EXISTS person_photos (
+     role       TEXT        NOT NULL,
+     person_id  TEXT        NOT NULL,
+     mime       TEXT        NOT NULL,
+     data       BYTEA       NOT NULL,
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+     PRIMARY KEY (role, person_id)
+   )`,
+
   // Speed up the daily dashboards
   `CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_picker_id  ON orders (picker_id)`,

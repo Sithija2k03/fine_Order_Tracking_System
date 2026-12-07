@@ -6,8 +6,9 @@ import { deptLabel } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
 import { downloadSignoffReport } from '../../lib/exportReport';
 import SignaturePad, { type SignaturePadHandle } from '../../components/SignaturePad';
-import { Page, PageHeader, DeliveryTag, EmptyState, Skeleton, Initials } from '../../components/ui';
-import { Download, ArrowLeft, Printer, ChevronRight, CircleCheck, PenLine, Eraser, ClipboardList } from 'lucide-react';
+import { Page, PageHeader, DeliveryTag, EmptyState, Skeleton, StatCard, Avatar } from '../../components/ui';
+import { photoUrl } from '../../lib/photo';
+import { Download, ArrowLeft, Printer, ChevronRight, CircleCheck, PenLine, Eraser, ClipboardList, Users, Hourglass } from 'lucide-react';
 
 interface BoardOrder { id: string; so_number: string; status: string; size: string; delivery_type: string; }
 interface BoardPicker {
@@ -40,6 +41,9 @@ export default function SignOffPage() {
   const [params, setParams] = useSearchParams();
   const pickerId = params.get('picker');
   const [date, setDate] = useState(params.get('date') || todayISO());
+
+  const { data: people } = useLive<{ id: string; photo_at?: string | null }[]>(`/pickers?department=${dept}`);
+  const photoOf = (pid: string) => photoUrl('picker', pid, people?.find(x => x.id === pid)?.photo_at);
 
   const { data, loading, error, refresh, mutate } =
     useLive<Board>(`/signoffs/board?department=${dept}&date=${date}`, 20000);
@@ -102,10 +106,12 @@ export default function SignOffPage() {
         </>}
       />
 
-      <div className="panel grid grid-cols-3 divide-x divide-ink-200 mb-4">
-        <MiniStat value={counts.total}   label="Pickers with orders" className="text-ink-900" />
-        <MiniStat value={counts.pending} label="Waiting to sign"    className="text-amber-700" />
-        <MiniStat value={counts.signed}  label="Signed"             className="text-green-700" />
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
+        <StatCard compact label="Pickers with orders" value={counts.total} tone="sky" icon={<Users size={16} />} />
+        <StatCard compact label="Waiting to sign" value={counts.pending} tone="amber" icon={<Hourglass size={16} />}
+          share={counts.total ? (counts.pending / counts.total) * 100 : 0} />
+        <StatCard compact label="Signed" value={counts.signed} tone="green" icon={<CircleCheck size={16} />}
+          share={counts.total ? (counts.signed / counts.total) * 100 : 0} />
       </div>
 
       {error && <div className="panel border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-3 text-sm">Could not load sign-offs: {error}</div>}
@@ -127,9 +133,14 @@ export default function SignOffPage() {
               <li key={p.picker_id}>
                 <button onClick={() => open(p.picker_id)}
                   className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-ink-50 active:bg-ink-100">
-                  {st === 'signed'
-                    ? <span className="w-9 h-9 rounded-md bg-green-50 text-green-700 inline-flex items-center justify-center shrink-0"><CircleCheck size={18} /></span>
-                    : <Initials name={p.picker_name} className="w-9 h-9 text-sm shrink-0" />}
+                  <span className="relative shrink-0">
+                    <Avatar name={p.picker_name} src={photoOf(p.picker_id)} className="w-10 h-10 text-sm" />
+                    {st === 'signed' && (
+                      <span className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-emerald-600 text-white ring-2 ring-white inline-flex items-center justify-center">
+                        <CircleCheck size={13} />
+                      </span>
+                    )}
+                  </span>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold text-ink-900 truncate">{p.picker_name}</div>
                     <div className="text-xs text-ink-500 tabular-nums">
@@ -313,15 +324,6 @@ function SignSheet({ picker, dept, date, nextPicker, onBack, onOpen, onSigned }:
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function MiniStat({ value, label, className }: { value: number; label: string; className: string }) {
-  return (
-    <div className="px-3 py-3">
-      <div className="text-xs text-ink-500 truncate">{label}</div>
-      <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${className}`}>{value}</div>
     </div>
   );
 }

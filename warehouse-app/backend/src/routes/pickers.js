@@ -11,16 +11,20 @@ router.get('/', async (req, res) => {
     // ?counts=1 adds today's to-do / in-progress counts for each picker
     const result = req.query.counts
       ? await pool.query(
-          `SELECT p.id, p.name, p.department,
+          `SELECT p.id, p.name, p.department, (EXTRACT(EPOCH FROM ph.updated_at) * 1000)::bigint AS photo_at,
                   COUNT(o.id) FILTER (WHERE o.status = 'ASSIGNED')::int AS assigned_count,
                   COUNT(o.id) FILTER (WHERE o.status = 'PICKING')::int  AS picking_count
              FROM pickers p
              LEFT JOIN orders o ON o.picker_id = p.id AND DATE(o.created_at) = CURRENT_DATE
+             LEFT JOIN person_photos ph ON ph.role = 'picker' AND ph.person_id = p.id::text
             WHERE p.active = true AND p.department = $1
-            GROUP BY p.id ORDER BY p.name`,
+            GROUP BY p.id, ph.updated_at ORDER BY p.name`,
           [department])
       : await pool.query(
-          'SELECT id, name, department FROM pickers WHERE active = true AND department = $1 ORDER BY name',
+          `SELECT p.id, p.name, p.department, (EXTRACT(EPOCH FROM ph.updated_at) * 1000)::bigint AS photo_at
+             FROM pickers p
+             LEFT JOIN person_photos ph ON ph.role = 'picker' AND ph.person_id = p.id::text
+            WHERE p.active = true AND p.department = $1 ORDER BY p.name`,
           [department]);
     res.json(result.rows);
   } catch (err) {
@@ -33,7 +37,9 @@ router.get('/', async (req, res) => {
 router.get('/:id/orders', async (req, res) => {
   try {
     const picker = await pool.query(
-      'SELECT name FROM pickers WHERE id = $1',
+      `SELECT p.name, (EXTRACT(EPOCH FROM ph.updated_at) * 1000)::bigint AS photo_at FROM pickers p
+         LEFT JOIN person_photos ph ON ph.role = 'picker' AND ph.person_id = p.id::text
+        WHERE p.id = $1`,
       [req.params.id]
     );
     if (!picker.rows[0]) return res.status(404).json({ error: 'Picker not found' });
@@ -51,6 +57,7 @@ router.get('/:id/orders', async (req, res) => {
 
     res.json({
       pickerName: picker.rows[0].name,
+      photoAt: picker.rows[0].photo_at ? Number(picker.rows[0].photo_at) : null,
       orders: orders.rows
     });
   } catch (err) {
@@ -61,7 +68,6 @@ router.get('/:id/orders', async (req, res) => {
 // Add picker (admin only)
 router.post('/', auth, async (req, res) => {
   const { name, department } = req.body;
-  console.log('Adding picker:', { name, department }); // debug log
   if (!name || !department) {
     return res.status(400).json({ error: 'Name and department are required' });
   }

@@ -5,8 +5,9 @@ import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
 import { useToast } from '../components/Toast';
 import PersonSwitcher from '../components/PersonSwitcher';
-import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Skeleton, PRIORITY_TYPES } from '../components/ui';
-import { RefreshCw, FileText, Play, Inbox } from 'lucide-react';
+import { Page, PageHeader, StatusBadge, DeliveryTag, EmptyState, Skeleton, StatCard, Avatar, PRIORITY_TYPES } from '../components/ui';
+import { photoUrl } from '../lib/photo';
+import { RefreshCw, FileText, Play, Inbox, ListTodo, PackageSearch, CircleCheck } from 'lucide-react';
 
 interface Order {
   id: string;
@@ -29,7 +30,7 @@ export default function PickerDashboard() {
   const toast = useToast();
 
   // Cached + auto-refreshing every 10 s, so new assignments appear on their own
-  const live = useLive<{ pickerName: string; orders: Order[] }>(`/pickers/${id}/orders`, 10000);
+  const live = useLive<{ pickerName: string; photoAt?: number | null; orders: Order[] }>(`/pickers/${id}/orders`, 10000);
   const orders = live.data?.orders ?? [];
   const pickerName = live.data?.pickerName ?? '';
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -76,6 +77,7 @@ export default function PickerDashboard() {
       <PersonSwitcher role="picker" dept={dept} currentId={id} />
 
       <PageHeader
+        back={<Avatar name={pickerName} src={id ? photoUrl('picker', id, live.data?.photoAt) : null} className="w-12 h-12 text-base shrink-0 mr-1" />}
         title={pickerName || 'Picker'}
         subtitle={`Picker · ${deptLabel(dept)}`}
         actions={
@@ -86,17 +88,10 @@ export default function PickerDashboard() {
       />
 
       {/* Today at a glance */}
-      <div className="panel grid grid-cols-3 divide-x divide-ink-200 mb-5">
-        {[
-          { label: 'To pick', n: assigned.length, cls: 'text-ink-900' },
-          { label: 'In progress', n: picking.length, cls: 'text-amber-700' },
-          { label: 'Completed', n: done.length, cls: 'text-green-700' },
-        ].map(x => (
-          <div key={x.label} className="px-3 py-3">
-            <div className="text-xs text-ink-500">{x.label}</div>
-            <div className={`text-2xl font-semibold tabular-nums mt-0.5 ${x.n ? x.cls : 'text-ink-400'}`}>{x.n}</div>
-          </div>
-        ))}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-5">
+        <StatCard compact label="To pick" value={assigned.length} tone="sky" icon={<ListTodo size={16} />} />
+        <StatCard compact label="In progress" value={picking.length} tone="amber" icon={<PackageSearch size={16} />} />
+        <StatCard compact label="Completed" value={done.length} tone="green" icon={<CircleCheck size={16} />} />
       </div>
 
       {live.error && (

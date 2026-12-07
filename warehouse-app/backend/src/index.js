@@ -14,7 +14,7 @@ app.use(cors({
     'https://fine-order-tracking-system.vercel.app',
     process.env.FRONTEND_URL,
   ].filter(Boolean),
-  methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
@@ -26,6 +26,7 @@ app.use('/api/orders',   require('./routes/orders'));
 app.use('/api/pickers',  require('./routes/pickers'));
 app.use('/api/checkers', require('./routes/checkers'));
 app.use('/api/signoffs', require('./routes/signoffs'));
+app.use('/api/photos',   require('./routes/photos'));
 
 app.get('/api/health', (req, res) => res.json({
   status: '✅ API is running',

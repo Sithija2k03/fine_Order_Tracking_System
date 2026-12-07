@@ -11,11 +11,11 @@ export default function RoleSelectPage() {
   const { isAdmin } = useAuth();
 
   const roles = [
-    { icon: PackageSearch,  title: 'Picker',  desc: 'See your assigned orders and pick items off the sales order', to: '/pickers' },
-    { icon: ClipboardCheck, title: 'Checker', desc: 'Check picked orders and close them', to: '/checkers' },
+    { tone: 'bg-sky-600', icon: PackageSearch,  title: 'Picker',  desc: 'See your assigned orders and pick items off the sales order', to: '/pickers' },
+    { tone: 'bg-violet-600', icon: ClipboardCheck, title: 'Checker', desc: 'Check picked orders and close them', to: '/checkers' },
     isAdmin
-      ? { icon: LayoutDashboard, title: 'Admin', desc: 'Orders, assignments, sign-offs and reports', to: adminHome() }
-      : { icon: LogIn, title: 'Admin sign in', desc: 'Upload reports and assign orders', to: '/login' },
+      ? { tone: 'bg-brand-600', icon: LayoutDashboard, title: 'Admin', desc: 'Orders, assignments, sign-offs and reports', to: adminHome() }
+      : { tone: 'bg-ink-700', icon: LogIn, title: 'Admin sign in', desc: 'Upload reports and assign orders', to: '/login' },
   ];
 
   return (
@@ -27,7 +27,7 @@ export default function RoleSelectPage() {
           {roles.map(r => (
             <button key={r.title} onClick={() => navigate(r.to)}
               className="w-full flex items-center gap-4 px-4 py-4 text-left hover:bg-ink-50 active:bg-ink-100 first:rounded-t-lg last:rounded-b-lg">
-              <span className="w-11 h-11 rounded-md bg-brand-50 text-brand-700 inline-flex items-center justify-center shrink-0">
+              <span className={`w-11 h-11 rounded-md ${r.tone} text-white inline-flex items-center justify-center shrink-0`}>
                 <r.icon size={22} strokeWidth={1.8} />
               </span>
               <span className="flex-1 min-w-0">

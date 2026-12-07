@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Plus, Trash2, PackageSearch, ClipboardCheck } from 'lucide-react';
+import { Plus, Trash2, PackageSearch, ClipboardCheck, Camera, LoaderCircle } from 'lucide-react';
+import { photoUrl, uploadPhoto, removePhoto, type PersonRole } from '../../lib/photo';
 import api from '../../api/index';
 import { deptLabel } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
-import { Page, PageHeader, EmptyState, Initials } from '../../components/ui';
+import { Page, PageHeader, EmptyState, Avatar } from '../../components/ui';
 
-interface Picker { id: string; name: string; }
-interface Checker { id: string; name: string; }
+interface Picker { id: string; name: string; photo_at?: string | number | null; }
+interface Checker { id: string; name: string; photo_at?: string | number | null; }
 
 export default function AdminDashboard() {
   const { department } = useParams<{ department: string }>();
@@ -35,6 +36,41 @@ export default function AdminDashboard() {
   };
 
   const showMessage = (msg: string) => toast(msg);
+
+  // ── Profile photos ──
+  const fileInput = useRef<HTMLInputElement>(null);
+  const target = useRef<{ role: PersonRole; id: string; name: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  const setPhotoAt = (role: PersonRole, id: string, v: number | null) => {
+    const upd = <T extends { id: string; photo_at?: string | number | null }>(l: T[]) => l.map(p => (p.id === id ? { ...p, photo_at: v } : p));
+    if (role === 'picker') setPickers(upd); else setCheckers(upd);
+  };
+  const choosePhoto = (role: PersonRole, p: { id: string; name: string }) => {
+    target.current = { role, id: p.id, name: p.name };
+    fileInput.current?.click();
+  };
+  const onFile = async (file?: File) => {
+    const t = target.current;
+    if (fileInput.current) fileInput.current.value = '';
+    if (!file || !t) return;
+    setPhotoBusy(t.id);
+    try {
+      const v = await uploadPhoto(t.role, t.id, file);
+      setPhotoAt(t.role, t.id, v);
+      toast(`Photo saved for ${t.name}`);
+    } catch (err: any) {
+      toast(`❌ ${err.response?.data?.error || err.message || 'Could not save the photo'}`);
+    } finally { setPhotoBusy(null); }
+  };
+  const dropPhoto = async (role: PersonRole, p: { id: string; name: string }) => {
+    setPhotoBusy(p.id);
+    try {
+      await removePhoto(role, p.id);
+      setPhotoAt(role, p.id, null);
+      toast(`Photo removed for ${p.name}`);
+    } catch { toast('❌ Could not remove the photo'); }
+    finally { setPhotoBusy(null); }
+  };
 
   const addPicker = async () => {
     if (!newPicker.trim()) return;
@@ -90,7 +126,7 @@ export default function AdminDashboard() {
     return (
       <section className="panel flex flex-col">
         <div className="panel-head">
-          <h2 className="panel-title flex items-center gap-2"><Icon size={16} className="text-ink-500" />{title}</h2>
+          <h2 className="panel-title flex items-center gap-2"><span className={`w-7 h-7 rounded-md inline-flex items-center justify-center text-white ${isPicker ? 'bg-sky-600' : 'bg-violet-600'}`}><Icon size={15} /></span>{title}</h2>
           <span className="text-xs text-ink-500 tabular-nums">{list.length} people</span>
         </div>
         <form className="flex gap-2 p-3 border-b border-ink-100" onSubmit={e => { e.preventDefault(); add(); }}>
@@ -101,11 +137,33 @@ export default function AdminDashboard() {
         {list.length === 0 ? (
           <EmptyState title={`No ${kind}s yet`} hint={`Add the first ${kind} above.`} />
         ) : (
-          <ul className="divide-y divide-ink-100 max-h-[26rem] overflow-y-auto">
+          <ul className="divide-y divide-ink-100 max-h-[32rem] overflow-y-auto">
             {list.map(p => (
-              <li key={p.id} className="flex items-center gap-3 px-4 h-12 group">
-                <Initials name={p.name} className="w-7 h-7 text-xs" />
-                <span className="flex-1 text-sm text-ink-900">{p.name}</span>
+              <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                <button onClick={() => choosePhoto(kind, p)} disabled={photoBusy === p.id}
+                  title={p.photo_at ? 'Change photo' : 'Add photo'} aria-label={`${p.photo_at ? 'Change' : 'Add'} photo for ${p.name}`}
+                  className="relative shrink-0 rounded-full group/ph">
+                  <Avatar name={p.name} src={photoUrl(kind, p.id, p.photo_at)} className="w-11 h-11 text-sm" />
+                  <span className={`absolute inset-0 rounded-full inline-flex items-center justify-center bg-ink-950/45 text-white transition-opacity
+                    ${photoBusy === p.id ? 'opacity-100' : 'opacity-0 group-hover/ph:opacity-100'}`}>
+                    {photoBusy === p.id ? <LoaderCircle size={16} className="animate-spin" /> : <Camera size={16} />}
+                  </span>
+                  {!p.photo_at && photoBusy !== p.id && (
+                    <span className="absolute -right-0.5 -bottom-0.5 w-5 h-5 rounded-full bg-brand-600 text-white ring-2 ring-white inline-flex items-center justify-center">
+                      <Camera size={11} />
+                    </span>
+                  )}
+                </button>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium text-ink-900 truncate">{p.name}</span>
+                  <span className="block text-xs text-ink-500">
+                    {p.photo_at ? (
+                      <>Photo added · <button onClick={() => dropPhoto(kind, p)} disabled={photoBusy === p.id} className="text-ink-500 hover:text-red-700 underline underline-offset-2">remove</button></>
+                    ) : (
+                      <button onClick={() => choosePhoto(kind, p)} className="text-brand-700 hover:underline">Add photo</button>
+                    )}
+                  </span>
+                </span>
                 <button onClick={() => remove(p.id)} title={`Remove ${p.name}`} aria-label={`Remove ${p.name}`}
                   className="w-8 h-8 inline-flex items-center justify-center rounded-md text-ink-400 hover:text-red-700 hover:bg-red-50">
                   <Trash2 size={15} />
@@ -122,9 +180,10 @@ export default function AdminDashboard() {
     <Page>
       <PageHeader
         title="Team"
-        subtitle={`${deptLabel(dept)} department · pickers and checkers`}
+        subtitle={`${deptLabel(dept)} department · tap a picture to add or change a photo`}
         actions={<button onClick={() => navigate(`/admin/${dept}/orders`)} className="btn btn-secondary">Go to orders</button>}
       />
+      <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {section('picker')}
         {section('checker')}
