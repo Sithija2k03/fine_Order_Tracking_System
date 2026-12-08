@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ClipboardList, PenLine, PackageSearch, ClipboardCheck, Users, LogIn, LogOut, CheckCheck,
+  ClipboardList, PenLine, PackageSearch, ClipboardCheck, Users, LogIn, LogOut, CheckCheck, Printer, Boxes,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { DEPARTMENTS, getRememberedDept, isDept, rememberDept } from '../lib/dept';
@@ -39,6 +39,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const goDept = (d: string) => {
     if (d === dept) return;
     rememberDept(d);
+    if (pathname === '/admin/items') return;   // item master is shared by both departments
     if (pathname.startsWith('/admin/')) navigate(pathname.replace(/^\/admin\/[^/]+/, `/admin/${d}`) + search);
     else if (pathname.startsWith('/picker')) navigate(`/pickers?dept=${d}`);
     else if (pathname.startsWith('/checker')) navigate(`/checkers?dept=${d}`);
@@ -53,8 +54,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
     { icon: PackageSearch,  label: 'Pickers',  to: `/pickers?dept=${dept}`,  active: pathname.startsWith('/picker') },
     { icon: ClipboardCheck, label: 'Checkers', to: `/checkers?dept=${dept}`, active: pathname.startsWith('/checker') },
     ...(isAdmin ? [
+      { icon: Printer,    label: 'Completed', to: `/admin/${dept}/completed`, active: pathname.endsWith('/completed'), desktopOnly: true },
       { icon: CheckCheck, label: 'Approved', to: `/admin/${dept}/approved`, active: pathname.endsWith('/approved'), desktopOnly: true },
-      { icon: Users,      label: 'Team',     to: `/admin/${dept}`,          active: /^\/admin\/[^/]+$/.test(pathname) },
+      { icon: Boxes,      label: 'Item master', to: '/admin/items', active: pathname === '/admin/items', desktopOnly: true },
+      { icon: Users,      label: 'Team',     to: `/admin/${dept}`,          active: /^\/admin\/[^/]+$/.test(pathname) && pathname !== '/admin/items' },
     ] : [
       { icon: LogIn, label: 'Admin', to: '/login', active: false },
     ]),

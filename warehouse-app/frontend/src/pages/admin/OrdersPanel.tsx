@@ -10,7 +10,7 @@ import { Page, StatusBadge, DeliveryTag, Dialog, EmptyState, Skeleton, StatCard,
 import {
   Upload, PenLine, Download, Plus, Search, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Undo2, Ban, X, Zap,
   ChevronRight, FileText, TriangleAlert, Sparkles, CircleCheck, Hourglass, Inbox,
-  ClipboardList, PackageSearch, PackageCheck,
+  ClipboardList, PackageSearch, PackageCheck, Printer,
 } from 'lucide-react';
 
 interface Order {
@@ -42,6 +42,8 @@ interface Order {
   lines_short?: number;
   cancelled_by?: string | null;
   customer_name?: string | null;
+  lines_cut?: number;
+  lines_extra?: number;
 }
 
 interface Picker { id: string; name: string; }
@@ -494,10 +496,17 @@ export default function OrdersPage() {
       <FileText size={13} />{o.status === 'PICKING' || o.lines_done ? `${o.lines_done}/${o.line_count}` : short ? o.line_count : `${o.line_count} items`}
     </button>
   );
-  const shortTag = (o: Order) => (o.lines_short || 0) > 0 && (
-    <span className="tag bg-amber-50 text-amber-800 border border-amber-200" title="Items picked short">
-      <TriangleAlert size={11} />{o.lines_short} short
-    </span>
+  const shortTag = (o: Order) => (
+    <>
+      {(o.lines_cut || 0) > 0 ? (
+        <span className="tag bg-rose-100 text-rose-800" title="Items cut off at checking">{o.lines_cut} cut</span>
+      ) : (o.lines_short || 0) > 0 && (
+        <span className="tag bg-amber-50 text-amber-800 border border-amber-200" title="Items picked short">
+          <TriangleAlert size={11} />{o.lines_short} short
+        </span>
+      )}
+      {(o.lines_extra || 0) > 0 && <span className="tag bg-sky-100 text-sky-800" title="Items added at checking">+{o.lines_extra}</span>}
+    </>
   );
   const newTag = <span className="tag bg-brand-600 text-white">New</span>;
   const approval = (o: Order, full = false) => (
@@ -540,6 +549,7 @@ export default function OrdersPage() {
           </div>
           <button onClick={() => setShowUpload(true)} className="btn btn-primary shrink-0"><Upload size={16} />Upload<span className="hidden sm:inline -ml-1"> report</span></button>
           <button onClick={() => navigate(`/admin/${dept}/signoff?date=${date}`)} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Picker sign-off"><PenLine size={16} /><span className="max-sm:hidden">Sign-off</span></button>
+          <button onClick={() => navigate(`/admin/${dept}/completed`)} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Find and print completed orders"><Printer size={16} /><span className="max-sm:hidden">Print</span></button>
           <button onClick={exportOrders} disabled={exporting} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Export to Excel"><Download size={16} /><span className="max-sm:hidden">Export</span></button>
           <button onClick={() => setShowAddForm(!showAddForm)} className="btn btn-ghost shrink-0 max-sm:hidden" title="Add a single order manually">
             <Plus size={16} />Add order
@@ -817,6 +827,9 @@ export default function OrdersPage() {
                         {o.checker_name ? (
                           <div className="leading-tight max-w-[8.5rem] 2xl:max-w-none">
                             <div className="text-ink-800 truncate" title={o.checker_name}>{o.checker_name}</div>
+                            {o.status === 'DONE' && o.checker_end && !o.needs_second_checker && (
+                              <div className="text-xs text-ink-500 tabular-nums">at {new Date(o.checker_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+                            )}
                             {o.needs_second_checker && (
                               <div className="text-xs text-ink-500 truncate">{o.checker2_name ? `+ ${o.checker2_name}` : 'Waiting for 2nd'}</div>
                             )}

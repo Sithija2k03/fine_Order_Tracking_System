@@ -1,6 +1,6 @@
 import type React from 'react';
 import { useState } from 'react';
-import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
 import { deptLabel } from '../lib/dept';
@@ -99,8 +99,11 @@ export default function CheckerDashboard() {
   const [modalOrder, setModalOrder] = useState<{ id: string; so_number: string } | null>(null);
 
   // Move an order between lists instantly, then save; on failure reload the truth
+  const navigate = useNavigate();
+  const openSheet = (orderId: string) => navigate(`/checker/${id}/check/${orderId}?dept=${dept}`);
+
   const act = async (orderId: string, from: ListKey, to: ListKey, patch: Partial<Order>,
-                     path: string, label: string) => {
+                     path: string, label: string, thenOpen = false) => {
     if (busy.has(orderId)) return;
     setBusy(b => new Set(b).add(orderId));
     live.mutate(prev => {
@@ -111,6 +114,7 @@ export default function CheckerDashboard() {
     try {
       await api.patch(`/orders/${orderId}/${path}`, { checker_id: id });
       toast(label);
+      if (thenOpen) { openSheet(orderId); return; }
     } catch (err: any) {
       toast(`❌ ${err.response?.data?.error || 'Failed — please try again'}`);
     } finally {
@@ -128,24 +132,19 @@ export default function CheckerDashboard() {
   const handleModalNo = (orderId: string) => {
     setModalOrder(null);
     act(orderId, 'availableOrders', 'myOrders', { status: 'CHECKING', needs_second_checker: false },
-        'start-checking', 'Checking started');
+        'start-checking', 'Checking started', true);
   };
 
   // Modal: Yes — flag order as needing second checker, then start
   const handleModalYes = (orderId: string) => {
     setModalOrder(null);
     act(orderId, 'availableOrders', 'myOrders', { status: 'CHECKING', needs_second_checker: true },
-        'start-checking-with-second', 'Checking started, waiting for a 2nd checker');
+        'start-checking-with-second', 'Checking started, waiting for a 2nd checker', true);
   };
 
-  const endChecking = (orderId: string) =>
-    act(orderId, 'myOrders', 'doneOrders', { status: 'DONE' }, 'end-checking', 'Order completed');
-
   const startCheckingAsChecker2 = (orderId: string) =>
-    act(orderId, 'needSecondChecker', 'myOrdersAsChecker2', {}, 'start-checking-2', 'Joined as 2nd checker');
+    act(orderId, 'needSecondChecker', 'myOrdersAsChecker2', {}, 'start-checking-2', 'Joined as 2nd checker', true);
 
-  const endCheckingAsChecker2 = (orderId: string) =>
-    act(orderId, 'myOrdersAsChecker2', 'doneOrders', { status: 'DONE' }, 'end-checking-2', 'Order completed');
 
   const card = (o: Order, opts: { tone?: string; badge: string; extra?: React.ReactNode; action: React.ReactNode }) => (
     <div key={o.id} className={`panel p-4 ${opts.tone || ''} ${PRIORITY_TYPES.includes(o.delivery_type) ? 'border-l-[3px] border-l-safety-400' : ''}`}>
@@ -228,8 +227,8 @@ export default function CheckerDashboard() {
               <p className="text-sm text-ink-600 mt-2">2nd checker: <span className="font-medium text-ink-900">{o.checker2_name || 'waiting for someone to join'}</span></p>
             ),
             action: (
-              <button onClick={() => endChecking(o.id)} disabled={busy.has(o.id)} className="btn btn-success btn-lg w-full">
-                <CircleCheck size={18} /> Finish checking
+              <button onClick={() => openSheet(o.id)} className="btn btn-primary btn-lg w-full">
+                <FileText size={18} /> Open sales order to check
               </button>
             ),
           }))}
@@ -242,8 +241,8 @@ export default function CheckerDashboard() {
             tone: 'border-violet-300', badge: 'CHECKING',
             extra: <p className="text-sm text-ink-600 mt-2">1st checker: <span className="font-medium text-ink-900">{o.checker1_name || '—'}</span></p>,
             action: (
-              <button onClick={() => endCheckingAsChecker2(o.id)} disabled={busy.has(o.id)} className="btn btn-success btn-lg w-full">
-                <CircleCheck size={18} /> Finish 2nd check
+              <button onClick={() => openSheet(o.id)} className="btn btn-primary btn-lg w-full">
+                <FileText size={18} /> Open sales order to check
               </button>
             ),
           }))}

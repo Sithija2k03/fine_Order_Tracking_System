@@ -9,6 +9,9 @@ import PickerSelectPage from './pages/PickerSelectPage';
 import PickerDashboard from './pages/PickerDashboard';
 import CheckerSelectPage from './pages/CheckerSelectPage';
 import CheckerDashboard from './pages/CheckerDashboard';
+import CheckSheet from './pages/CheckSheet';
+import ItemMasterPage from './pages/admin/ItemMasterPage';
+import CompletedOrdersPage from './pages/admin/CompletedOrdersPage';
 import PickSheet from './pages/PickSheet';
 import OrdersPage from './pages/admin/OrdersPanel'
 import ApprovedOrdersPage from './pages/admin/ApprovedOrdersPage';
@@ -37,12 +40,15 @@ function App() {
           <Route path="/sheet/:orderId" element={<PickSheet />} />
           <Route path="/checkers" element={<CheckerSelectPage />} />
           <Route path="/checker/:id" element={<CheckerDashboard />} />
+          <Route path="/checker/:id/check/:orderId" element={<CheckSheet />} />
 
           {/* Admin */}
           <Route path="/admin" element={<ProtectedRoute><DepartmentSelectPage /></ProtectedRoute>} />
           <Route path="/admin/:department" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
           <Route path="/admin/:department/orders" element={<ProtectedRoute><OrdersPage /></ProtectedRoute>} />
           <Route path="/admin/:department/approved" element={<ProtectedRoute><ApprovedOrdersPage /></ProtectedRoute>} />
+          <Route path="/admin/items" element={<ProtectedRoute><ItemMasterPage /></ProtectedRoute>} />
+          <Route path="/admin/:department/completed" element={<ProtectedRoute><CompletedOrdersPage /></ProtectedRoute>} />
           <Route path="/admin/:department/signoff" element={<ProtectedRoute><SignOffPage /></ProtectedRoute>} />
 
           <Route path="*" element={<Navigate to="/" />} />

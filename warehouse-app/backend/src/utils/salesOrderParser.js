@@ -153,6 +153,7 @@ async function parseSalesOrderReport(buffer) {
     const so   = clean(get(row, 'soNumber')).toUpperCase();
     const item = clean(get(row, 'itemDetails'));
     const qty  = toNum(get(row, 'qty'));
+    const code = clean(get(row, 'itemCode'));
 
     if (so) {
       // First row of an order — start (or continue, if the SO repeats) a group.
@@ -176,15 +177,16 @@ async function parseSalesOrderReport(buffer) {
         });
       }
       current = orders.get(so);
-    } else if (!item && !qty) {
+    } else if (!item && !qty && !code) {
       continue;   // fully blank row or a totals line — not an item
     } else if (!current) {
-      warnings.push(`Row ${r}: item "${item}" appears before any sales order number and was skipped.`);
+      warnings.push(`Row ${r}: item "${item || code}" appears before any sales order number and was skipped.`);
       continue;
     }
     // else: blank SO cell → fill down from `current`
 
-    if (item || qty) {
+    // A line may carry only the item code or only the item name — the item master fills the other
+    if (item || qty || code) {
       current.line_count   += 1;
       current.total_qty    += qty;
       current.total_amount += toNum(get(row, 'amount'));
@@ -192,7 +194,7 @@ async function parseSalesOrderReport(buffer) {
         item,
         qty,
         unit:     clean(get(row, 'unit')),
-        code:     clean(get(row, 'itemCode')),
+        code,
         location: clean(get(row, 'location')),
       });
       lineRows++;

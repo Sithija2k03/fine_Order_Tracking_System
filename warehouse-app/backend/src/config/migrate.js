@@ -71,6 +71,24 @@ const STATEMENTS = [
    )`,
   `CREATE INDEX IF NOT EXISTS idx_order_lines_order ON order_lines (order_id, line_no)`,
 
+  // Item master (code ↔ name) — completes the digital sales order.
+  // Codes are stored as given; lookups compare upper-cased codes / normalised names.
+  `CREATE TABLE IF NOT EXISTS item_master (
+     item_code  TEXT PRIMARY KEY,
+     item_name  TEXT NOT NULL,
+     unit       TEXT,
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_item_master_code_up ON item_master (upper(item_code))`,
+  `CREATE INDEX IF NOT EXISTS idx_item_master_name_norm ON item_master (upper(regexp_replace(btrim(item_name), '\\s+', ' ', 'g')))`,
+
+  // Checking on the digital sales order: per-item result, extra items, notes
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS check_status TEXT`,      // 'ok' | 'cut' | null
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ`,
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS is_extra BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS added_by TEXT`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS check_notes TEXT`,
+
   // Profile photos for pickers / checkers (role = 'picker' | 'checker')
   `CREATE TABLE IF NOT EXISTS person_photos (
      role       TEXT        NOT NULL,

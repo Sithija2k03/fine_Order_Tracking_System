@@ -44,13 +44,17 @@ router.get('/', auth, async (req, res) => {
         TO_CHAR(o.total_duration,    'HH24:MI:SS') AS total_time,
         COALESCE(lc.line_count, 0)  AS line_count,
         COALESCE(lc.lines_done, 0)  AS lines_done,
-        COALESCE(lc.lines_short, 0) AS lines_short
+        COALESCE(lc.lines_short, 0) AS lines_short,
+        COALESCE(lc.lines_cut, 0)   AS lines_cut,
+        COALESCE(lc.lines_extra, 0) AS lines_extra
       FROM orders o
       -- one pass over each order's lines instead of three separate counts
       LEFT JOIN LATERAL (
         SELECT COUNT(*)::int AS line_count,
                COUNT(*) FILTER (WHERE l.picked_qty IS NOT NULL)::int AS lines_done,
-               COUNT(*) FILTER (WHERE l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short
+               COUNT(*) FILTER (WHERE l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short,
+               COUNT(*) FILTER (WHERE l.check_status = 'cut')::int AS lines_cut,
+               COUNT(*) FILTER (WHERE l.is_extra)::int AS lines_extra
           FROM order_lines l WHERE l.order_id = o.id::text
       ) lc ON true
       LEFT JOIN pickers  p  ON o.picker_id   = p.id
@@ -86,6 +90,47 @@ router.get('/search', auth, async (req, res) => {
         LIMIT 30`,
       params);
     res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Completed (checked) orders for reprinting — any date.
+// GET /orders/completed?q=&from=YYYY-MM-DD&to=YYYY-MM-DD&department=
+router.get('/completed', auth, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const { department, from, to } = req.query;
+  const params = [];
+  const where = [`o.status = 'DONE'`];
+  if (q) {
+    params.push('%' + q.replace(/[%_\\]/g, m => '\\' + m) + '%');
+    where.push(`(o.so_number ILIKE $${params.length} OR o.customer_name ILIKE $${params.length})`);
+  }
+  if (department) { params.push(department); where.push(`o.department = $${params.length}`); }
+  if (from) { params.push(from); where.push(`COALESCE(o.checker_end, o.created_at) >= $${params.length}::date`); }
+  if (to)   { params.push(to);   where.push(`COALESCE(o.checker_end, o.created_at) <  $${params.length}::date + 1`); }
+  try {
+    const r = await pool.query(
+      `SELECT o.id, o.so_number, o.customer_name, o.delivery_type, o.size, o.cartons, o.approved,
+              o.created_at, o.checker_end, TO_CHAR(o.created_at, 'YYYY-MM-DD') AS order_date,
+              p.name AS picker_name, c.name AS checker_name, c2.name AS checker2_name,
+              TO_CHAR(o.checking_duration, 'HH24:MI:SS') AS checking_time,
+              (o.check_notes IS NOT NULL) AS has_notes,
+              COALESCE(lc.lines, 0) AS line_count, COALESCE(lc.cut, 0) AS lines_cut, COALESCE(lc.extra, 0) AS lines_extra
+         FROM orders o
+         LEFT JOIN pickers  p  ON p.id  = o.picker_id
+         LEFT JOIN checkers c  ON c.id  = o.checker_id
+         LEFT JOIN checkers c2 ON c2.id = o.checker2_id
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS lines,
+                  COUNT(*) FILTER (WHERE l.check_status = 'cut')::int AS cut,
+                  COUNT(*) FILTER (WHERE l.is_extra)::int AS extra
+             FROM order_lines l WHERE l.order_id = o.id::text) lc ON true
+        WHERE ${where.join(' AND ')}
+        ORDER BY COALESCE(o.checker_end, o.created_at) DESC
+        LIMIT 200`,
+      params);
+    res.json(r.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -260,7 +305,7 @@ router.post('/upload/preview', auth, (req, res) => {
 const lineSig = (rows) => rows.map(r =>
   [r.code ?? r.item_code ?? '', r.item ?? r.description ?? '', Number(r.qty) || 0, r.unit || '', r.location || ''].join('|')
 ).join('\n');
-const reportItems = (items) => (Array.isArray(items) ? items.filter(it => it && (it.item || it.qty)) : [])
+const reportItems = (items) => (Array.isArray(items) ? items.filter(it => it && (it.item || it.qty || it.code)) : [])
   .map(it => ({ code: it.code || '', item: String(it.item || '').slice(0, 300), qty: Number(it.qty) || 0, unit: it.unit || '', location: it.location || '' }));
 
 async function storedLines(db, orderIds) {
@@ -280,7 +325,7 @@ const validDate = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
 
 // Insert item lines for one order (the picker's digital sales order)
 async function insertLines(client, orderId, rawItems) {
-  const items = Array.isArray(rawItems) ? rawItems.filter(it => it && (it.item || it.qty)) : [];
+  const items = Array.isArray(rawItems) ? rawItems.filter(it => it && (it.item || it.qty || it.code)) : [];
   if (!items.length) return 0;
   await client.query(
     `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location)
@@ -315,7 +360,7 @@ async function insertManyLines(client, groups) {
   const rows = [];
   for (const g of groups) {
     if (!g.orderId) continue;
-    const items = Array.isArray(g.items) ? g.items.filter(it => it && (it.item || it.qty)) : [];
+    const items = Array.isArray(g.items) ? g.items.filter(it => it && (it.item || it.qty || it.code)) : [];
     items.forEach((it, i) => rows.push([g.orderId, i + 1, it.code || null, String(it.item || '').slice(0, 300),
       Number(it.qty) || 0, it.unit || null, it.location || null]));
   }
@@ -561,25 +606,182 @@ router.patch('/:id/assign', auth, async (req, res) => {
   }
 });
 
-// ── Digital sales order (pick list) ─────────────────────────────────
+// ── Digital sales order (pick list / check list) ─────────────────────
 // Order header + item lines. Public like the picker dashboard.
+// Item code / name missing on the report are completed from the item master.
+const NORM = (x) => `upper(regexp_replace(btrim(${x}), '\\s+', ' ', 'g'))`;
+const SHEET_LINES_SQL = `
+  SELECT l.id, l.line_no,
+         COALESCE(NULLIF(btrim(l.item_code), ''), mn.item_code)            AS item_code,
+         COALESCE(NULLIF(btrim(l.description), ''), mc.item_name, '')     AS description,
+         COALESCE(NULLIF(btrim(l.unit), ''), mc.unit, mn.unit)            AS unit,
+         l.qty::float AS qty, l.location,
+         l.picked_qty::float AS picked_qty, l.picked_at,
+         l.check_status, l.checked_at, l.is_extra, l.added_by,
+         (mc.item_code IS NOT NULL OR mn.item_code IS NOT NULL)            AS from_master
+    FROM order_lines l
+    LEFT JOIN LATERAL (
+      SELECT m.item_code, m.item_name, m.unit FROM item_master m
+       WHERE NULLIF(btrim(l.item_code), '') IS NOT NULL
+         AND upper(m.item_code) = upper(btrim(l.item_code))
+       LIMIT 1) mc ON true
+    LEFT JOIN LATERAL (
+      SELECT m.item_code, m.item_name, m.unit FROM item_master m
+       WHERE NULLIF(btrim(l.item_code), '') IS NULL
+         AND NULLIF(btrim(l.description), '') IS NOT NULL
+         AND ${NORM('m.item_name')} = ${NORM('l.description')}
+       LIMIT 1) mn ON true
+   WHERE l.order_id = $1
+   ORDER BY l.is_extra, l.line_no`;
+
 router.get('/:id/sheet', async (req, res) => {
   try {
     const order = await pool.query(
       `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.department,
               o.customer_name, o.sales_rep, o.customer_address, o.customer_phone, o.order_type,
-              o.report_date, o.cartons, o.created_at, o.picker_start, o.picker_end,
-              o.picker_id, p.name AS picker_name
-         FROM orders o LEFT JOIN pickers p ON p.id = o.picker_id
+              o.report_date, o.cartons, o.check_notes, o.created_at,
+              o.picker_start, o.picker_end, o.picker_id, p.name AS picker_name,
+              o.checker_id::text AS checker_id, c.name AS checker_name,
+              o.checker2_id::text AS checker2_id, c2.name AS checker2_name,
+              o.needs_second_checker, o.checker_start, o.checker_end, o.checker2_end,
+              o.approved, o.approved_by_name,
+              TO_CHAR(o.picking_duration,  'HH24:MI:SS') AS picking_time,
+              TO_CHAR(o.checking_duration, 'HH24:MI:SS') AS checking_time,
+              TO_CHAR(o.total_duration,    'HH24:MI:SS') AS total_time
+         FROM orders o
+         LEFT JOIN pickers  p  ON p.id  = o.picker_id
+         LEFT JOIN checkers c  ON c.id  = o.checker_id
+         LEFT JOIN checkers c2 ON c2.id = o.checker2_id
         WHERE o.id::text = $1`,
       [req.params.id]);
     if (!order.rows[0]) return res.status(404).json({ error: 'Order not found' });
-    const lines = await pool.query(
-      `SELECT id, line_no, item_code, description, qty::float AS qty, unit, location,
-              picked_qty::float AS picked_qty, picked_at
-         FROM order_lines WHERE order_id = $1 ORDER BY line_no`,
-      [req.params.id]);
+    const lines = await pool.query(SHEET_LINES_SQL, [req.params.id]);
     res.json({ order: order.rows[0], lines: lines.rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Checking on the digital sales order ──────────────────────────────
+// Only the order's checker (1st or 2nd) may change it, and only while CHECKING.
+async function checkerGuard(orderId, checkerId) {
+  const r = await pool.query(
+    `SELECT status, checker_id::text AS c1, checker2_id::text AS c2 FROM orders WHERE id::text = $1`, [orderId]);
+  const o = r.rows[0];
+  if (!o) return { code: 404, error: 'Order not found' };
+  if (!checkerId || (o.c1 !== String(checkerId) && o.c2 !== String(checkerId))) return { code: 403, error: 'You are not checking this order' };
+  if (o.status !== 'CHECKING') return { code: 400, error: 'This order is not being checked' };
+  return null;
+}
+const cleanText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const toCartons = (v) => (v === '' || v === null || v === undefined ? null
+  : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 10000 ? Number(v) : undefined);
+
+// Mark an item: status 'ok' (picked correctly), 'cut' (not supplied) or null (undo)
+router.patch('/:id/check-lines/:lineId', async (req, res) => {
+  const { checker_id } = req.body;
+  const status = req.body.status ?? null;
+  if (![null, 'ok', 'cut'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
+  try {
+    const bad = await checkerGuard(req.params.id, checker_id);
+    if (bad) return res.status(bad.code).json({ error: bad.error });
+    const r = await pool.query(
+      `UPDATE order_lines SET check_status = $3, checked_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END
+        WHERE id = $2 AND order_id = $1 RETURNING id, check_status, checked_at`,
+      [req.params.id, req.params.lineId, status]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Item not found' });
+    res.json(r.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Add an item that was not on the sales order. Body: { checker_id, item_code, description, qty, unit }
+router.post('/:id/extra-lines', async (req, res) => {
+  const { checker_id } = req.body;
+  let code = cleanText(req.body.item_code, 100);
+  let name = cleanText(req.body.description, 300);
+  let unit = cleanText(req.body.unit, 30);
+  const qty = Number(req.body.qty);
+  if (!code && !name) return res.status(400).json({ error: 'Enter the item code or the item name' });
+  if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'Enter a quantity above 0' });
+  try {
+    const bad = await checkerGuard(req.params.id, checker_id);
+    if (bad) return res.status(bad.code).json({ error: bad.error });
+    // Fill the missing half from the item master
+    const m = await pool.query(
+      `SELECT item_code, item_name, unit FROM item_master
+        WHERE ($1 <> '' AND upper(item_code) = upper($1)) OR ($1 = '' AND ${NORM('item_name')} = ${NORM('$2')})
+        LIMIT 1`, [code, name]);
+    if (m.rows[0]) { code = code || m.rows[0].item_code; name = name || m.rows[0].item_name; unit = unit || m.rows[0].unit || ''; }
+    const who = await pool.query('SELECT name FROM checkers WHERE id::text = $1', [String(checker_id)]);
+    const r = await pool.query(
+      `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, is_extra, added_by, check_status, checked_at)
+       VALUES ($1, (SELECT COALESCE(MAX(line_no), 0) + 1 FROM order_lines WHERE order_id = $1),
+               NULLIF($2, ''), $3, $4, NULLIF($5, ''), true, $6, 'ok', NOW())
+       RETURNING id`,
+      [req.params.id, code, name, qty, unit, who.rows[0]?.name || null]);
+    const line = await pool.query(SHEET_LINES_SQL.replace('WHERE l.order_id = $1', 'WHERE l.order_id = $1 AND l.id = $2'), [req.params.id, r.rows[0].id]);
+    res.status(201).json(line.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/:id/extra-lines/:lineId', async (req, res) => {
+  const checker_id = req.body?.checker_id || req.query.checker_id;
+  try {
+    const bad = await checkerGuard(req.params.id, checker_id);
+    if (bad) return res.status(bad.code).json({ error: bad.error });
+    const r = await pool.query('DELETE FROM order_lines WHERE id = $2 AND order_id = $1 AND is_extra RETURNING id',
+      [req.params.id, req.params.lineId]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Item not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Save cartons / notes while checking (draft — also sent again on finish)
+router.patch('/:id/check-info', async (req, res) => {
+  const { checker_id } = req.body;
+  const cartons = toCartons(req.body.cartons);
+  if (cartons === undefined) return res.status(400).json({ error: 'Cartons must be a whole number' });
+  try {
+    const bad = await checkerGuard(req.params.id, checker_id);
+    if (bad) return res.status(bad.code).json({ error: bad.error });
+    const r = await pool.query(
+      `UPDATE orders SET cartons = $2, check_notes = NULLIF($3, ''), updated_at = NOW()
+        WHERE id::text = $1 RETURNING cartons, check_notes`,
+      [req.params.id, cartons, String(req.body.notes ?? '').trim().slice(0, 2000)]);
+    res.json(r.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Finish checking from the digital sales order (1st or 2nd checker), saving cartons + notes.
+// The finish time is kept in checker_end (and checker2_end for the 2nd checker).
+router.patch('/:id/finish-checking', async (req, res) => {
+  const { checker_id } = req.body;
+  const cartons = toCartons(req.body.cartons);
+  if (cartons === undefined) return res.status(400).json({ error: 'Cartons must be a whole number' });
+  try {
+    const bad = await checkerGuard(req.params.id, checker_id);
+    if (bad) return res.status(bad.code).json({ error: bad.error });
+    const r = await pool.query(
+      `UPDATE orders
+          SET status       = 'DONE',
+              checker_end  = NOW(),
+              checker2_end = CASE WHEN checker2_id::text = $2 THEN NOW() ELSE checker2_end END,
+              cartons      = $3,
+              check_notes  = NULLIF($4, ''),
+              updated_at   = NOW()
+        WHERE id::text = $1 AND status = 'CHECKING'
+        RETURNING *`,
+      [req.params.id, String(checker_id), cartons, String(req.body.notes ?? '').trim().slice(0, 2000)]);
+    if (!r.rows[0]) return res.status(400).json({ error: 'Cannot finish checking' });
+    res.json(r.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

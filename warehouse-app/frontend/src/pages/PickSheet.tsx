@@ -1,10 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
 import { useToast } from '../components/Toast';
 import { DeliveryTag, Skeleton } from '../components/ui';
-import { ArrowLeft, Check, MapPin, Play, CircleCheck, FileText, TriangleAlert, Minus, Plus } from 'lucide-react';
+import { ArrowLeft, Check, MapPin, Play, CircleCheck, FileText, TriangleAlert, Minus, Plus, Printer, X, PackagePlus, StickyNote } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────────────────
 // Digital sales order — opens when the picker taps Start Picking.
@@ -15,7 +15,7 @@ import { ArrowLeft, Check, MapPin, Play, CircleCheck, FileText, TriangleAlert, M
 // Opened from /sheet/:orderId it is read-only (checkers, admin).
 // ─────────────────────────────────────────────────────────────────────
 
-interface Line {
+export interface Line {
   id: number;
   line_no: number;
   item_code: string | null;
@@ -25,8 +25,13 @@ interface Line {
   location: string | null;
   picked_qty: number | null;
   picked_at: string | null;
+  check_status?: 'ok' | 'cut' | null;
+  checked_at?: string | null;
+  is_extra?: boolean;
+  added_by?: string | null;
+  from_master?: boolean;
 }
-interface SheetOrder {
+export interface SheetOrder {
   id: string;
   so_number: string;
   status: string;
@@ -44,13 +49,26 @@ interface SheetOrder {
   picker_end: string | null;
   picker_id: string | null;
   picker_name: string | null;
+  check_notes?: string | null;
+  checker_id?: string | null;
+  checker_name?: string | null;
+  checker2_id?: string | null;
+  checker2_name?: string | null;
+  needs_second_checker?: boolean;
+  checker_start?: string | null;
+  checker_end?: string | null;
+  checking_time?: string | null;
+  picking_time?: string | null;
+  total_time?: string | null;
+  approved_by_name?: string | null;
 }
-interface Sheet { order: SheetOrder; lines: Line[]; }
+export interface Sheet { order: SheetOrder; lines: Line[]; }
 
-const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
-const fmtDate = (d: string) => new Date(d.length === 10 ? d + 'T00:00:00' : d)
+export const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
+export const fmtDate = (d: string) => new Date(d.length === 10 ? d + 'T00:00:00' : d)
   .toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
-const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export const fmtDateTime = (d: string) => `${fmtDate(d)} ${fmtTime(d)}`;
 const stateOf = (l: Line): 'todo' | 'done' | 'short' =>
   l.picked_qty === null ? 'todo' : l.picked_qty >= l.qty ? 'done' : 'short';
 
@@ -73,19 +91,31 @@ export default function PickSheet() {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const back = () => (pickerId ? navigate(`/picker/${pickerId}?dept=${dept}`, { replace: true }) : navigate(-1));
+  const back = () => (pickerId ? navigate(`/picker/${pickerId}?dept=${dept}`, { replace: true })
+    : window.history.length > 1 ? navigate(-1) : navigate('/'));
+  const autoPrint = params.get('print') === '1';
+  useEffect(() => {
+    if (autoPrint && live.data) { const t = setTimeout(() => window.print(), 400); return () => clearTimeout(t); }
+  }, [autoPrint, !!live.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const canEdit = !!pickerId && order?.status === 'PICKING' && order?.picker_id === pickerId;
+
+  // Read-only copy of an order that has been (or is being) checked → show the check result
+  const showCheck = !pickerId && !!order && (['CHECKING', 'DONE'].includes(order.status) || lines.some(l => l.check_status));
+  const extras = lines.filter(l => l.is_extra);
+  const cutCount = lines.filter(l => l.check_status === 'cut').length;
+  const suppliedQty = lines.filter(l => l.check_status !== 'cut').reduce((n, l) => n + l.qty, 0);
 
   const done  = lines.filter(l => stateOf(l) === 'done').length;
   const short = lines.filter(l => stateOf(l) === 'short').length;
   const todo  = lines.length - done - short;
   const pct   = lines.length ? Math.round(((done + short) / lines.length) * 100) : 0;
-  const totalQty = lines.reduce((n, l) => n + l.qty, 0);
+  const totalQty = lines.filter(l => !l.is_extra).reduce((n, l) => n + l.qty, 0);
   const hasLocation = lines.some(l => l.location);
   const hasCode = lines.some(l => l.item_code);
 
   const shown = useMemo(() => {
-    let list = view === 'todo' ? lines.filter(l => stateOf(l) === 'todo') : lines;
+    const base = lines.filter(l => !l.is_extra);
+    let list = view === 'todo' ? base.filter(l => stateOf(l) === 'todo') : base;
     if (sortByLoc) list = [...list].sort((a, b) => (a.location || '~').localeCompare(b.location || '~', undefined, { numeric: true }));
     return list;
   }, [lines, view, sortByLoc]);
@@ -157,32 +187,35 @@ export default function PickSheet() {
   const cell = 'px-2 py-2.5 align-top';
 
   return (
-    <div className="min-h-[calc(100vh-7rem)] bg-ink-200/60 pb-32 lg:pb-28">
+    <div className="min-h-[calc(100vh-7rem)] bg-ink-200/60 pb-32 lg:pb-28 print:bg-white print:pb-0 print:min-h-0">
       {/* Top bar */}
       <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] lg:top-0 z-30 bg-white border-b border-ink-200 print:hidden">
         <div className="max-w-3xl mx-auto flex items-center gap-2 px-2 sm:px-3 h-14">
           <button onClick={back} aria-label="Back" className="btn btn-ghost btn-icon shrink-0"><ArrowLeft size={18} /></button>
           <div className="flex-1 min-w-0">
             <div className="text-xs text-ink-500 truncate">
-              Sales order · {pickerId ? 'tick items as you collect them' : 'view only'}
+              Sales order · {pickerId ? 'tick items as you collect them' : order.status === 'DONE' ? 'checked and completed' : 'view only'}
             </div>
             <div className="font-semibold text-base text-ink-900 leading-tight truncate tabular-nums">{order.so_number}</div>
           </div>
-          {lines.length > 0 && (
+          {!pickerId && (
+            <button onClick={() => window.print()} className="btn btn-secondary shrink-0"><Printer size={16} /><span className="max-sm:hidden">Print</span></button>
+          )}
+          {pickerId && lines.length > 0 && (
             <div className="text-right shrink-0 pr-1">
               <div className="text-lg font-semibold leading-none tabular-nums text-ink-900">{done + short}<span className="text-ink-400 text-sm font-normal">/{lines.length}</span></div>
               <div className="text-[11px] text-ink-500">items</div>
             </div>
           )}
         </div>
-        {lines.length > 0 && (
+        {pickerId && lines.length > 0 && (
           <div className="h-1 bg-ink-100">
             <div className={`h-full transition-all ${short ? 'bg-amber-500' : 'bg-green-600'}`} style={{ width: `${pct}%` }} />
           </div>
         )}
       </div>
 
-      <div className="max-w-3xl mx-auto px-2 sm:px-3 pt-3">
+      <div className="max-w-3xl mx-auto px-2 sm:px-3 pt-3 print:max-w-none print:p-0">
         {/* Start banner (if opened before starting) */}
         {pickerId && order.status === 'ASSIGNED' && order.picker_id === pickerId && (
           <button onClick={start} disabled={busy} className="btn btn-primary btn-lg w-full mb-3">
@@ -191,9 +224,12 @@ export default function PickSheet() {
         )}
 
         {/* ── The "paper" ── */}
-        <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900">
-          <div className="text-right text-[11px] italic text-slate-500 -mt-1 mb-1">
-            {pickerId ? 'Digital Copy' : 'Digital Copy · view only'}
+        <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900 print:shadow-none print:border-0 print:px-0">
+          <div className="flex justify-between items-baseline -mt-1 mb-1">
+            <span className="hidden print:block text-base font-bold">FINE ENTERPRISES · SALES ORDER</span>
+            <span className="ml-auto text-[11px] italic text-slate-500">
+              {pickerId ? 'Digital Copy' : order.status === 'DONE' ? 'Digital Copy · checked' : 'Digital Copy · view only'}
+            </span>
           </div>
 
           {/* Header — customer left, order details right */}
@@ -216,8 +252,8 @@ export default function PickSheet() {
           </div>
 
           {/* Toolbar */}
-          {lines.length > 0 && (
-            <div className="flex items-center gap-2 mt-4 overflow-x-auto no-scrollbar">
+          {lines.length > 0 && !showCheck && (
+            <div className="flex items-center gap-2 mt-4 overflow-x-auto no-scrollbar print:hidden">
               <Tab active={view === 'all'} onClick={() => setView('all')}>All {lines.length}</Tab>
               <Tab active={view === 'todo'} onClick={() => setView('todo')}>To collect {todo}</Tab>
               {hasLocation && <Tab active={sortByLoc} onClick={() => setSortByLoc(v => !v)}><MapPin size={12} />By location</Tab>}
@@ -237,7 +273,7 @@ export default function PickSheet() {
                 <th className={cell}>Description of Goods</th>
                 <th className={`${cell} text-right whitespace-nowrap`}>Qty. Unit</th>
                 {hasLocation && <th className={`${cell} hidden sm:table-cell`}>Location</th>}
-                <th className={`${cell} w-12 text-center`}><Check size={14} className="inline" aria-label="Collected" /></th>
+                <th className={`${cell} w-12 text-center`}>{showCheck ? 'Checked' : <Check size={14} className="inline" aria-label="Collected" />}</th>
               </tr>
             </thead>
             <tbody>
@@ -256,17 +292,22 @@ export default function PickSheet() {
               )}
               {shown.map(l => {
                 const st = stateOf(l);
+                const cut = showCheck && l.check_status === 'cut';
                 return (
                   <tr key={l.id} onClick={() => tap(l)}
                     className={`border-b border-slate-200 ${pickerId ? 'cursor-pointer active:bg-slate-100' : ''}
-                      ${st === 'done' ? 'bg-green-50' : st === 'short' ? 'bg-amber-50' : ''}`}>
+                      ${showCheck ? (cut ? 'bg-red-50 print:bg-white' : '') : st === 'done' ? 'bg-green-50' : st === 'short' ? 'bg-amber-50' : ''}`}>
                     <td className={`${cell} font-bold`}>{l.line_no}.</td>
                     {hasCode && <td className={`${cell} hidden sm:table-cell font-semibold text-xs tabular-nums`}>{l.item_code || ''}</td>}
                     <td className={cell}>
                       {hasCode && l.item_code && <div className="sm:hidden text-[11px] font-semibold text-slate-500 tabular-nums">{l.item_code}</div>}
-                      <div className={`font-bold uppercase leading-snug ${st === 'done' ? 'line-through text-slate-400' : ''}`}>{l.description}</div>
+                      <div className={`font-bold uppercase leading-snug
+                        ${cut ? 'line-through decoration-2 decoration-red-600 text-red-700' : !showCheck && st === 'done' ? 'line-through text-slate-400' : ''}`}>
+                        {l.description || <span className="normal-case font-normal text-slate-400">Item name not in item master</span>}
+                      </div>
+                      {cut && <div className="text-xs text-red-700 font-semibold mt-0.5">Cut off · not supplied</div>}
                       {l.location && <div className="sm:hidden mt-1 mr-3 inline-flex items-center gap-1 bg-ink-100 text-ink-700 px-1.5 h-5 rounded text-[11px] font-semibold"><MapPin size={11} />{l.location}</div>}
-                      {st === 'short' && (
+                      {st === 'short' && !cut && (
                         <div className="text-xs text-amber-800 font-semibold mt-1">Short: collected {fmtQty(l.picked_qty!)} of {fmtQty(l.qty)}</div>
                       )}
                       {canEdit && st !== 'done' && (
@@ -277,16 +318,22 @@ export default function PickSheet() {
                       )}
                     </td>
                     <td className={`${cell} text-right whitespace-nowrap`}>
-                      <span className={`text-lg font-bold ${st === 'done' ? 'text-green-700' : ''}`}>{fmtQty(l.qty)}</span>
+                      <span className={`text-lg font-bold ${cut ? 'line-through text-red-700' : !showCheck && st === 'done' ? 'text-green-700' : ''}`}>{fmtQty(l.qty)}</span>
                       <span className="text-xs font-semibold ml-1">{l.unit || 'Pcs'}</span>
                     </td>
                     {hasLocation && <td className={`${cell} hidden sm:table-cell font-semibold text-xs`}>{l.location || ''}</td>}
                     <td className={`${cell} text-center`}>
+                      {showCheck ? (
+                        l.check_status === 'ok' ? <Check size={20} strokeWidth={3} className="inline text-green-700" aria-label="Checked" />
+                        : l.check_status === 'cut' ? <X size={20} strokeWidth={3} className="inline text-red-700" aria-label="Cut" />
+                        : <span className="text-slate-300">—</span>
+                      ) : (
                       <span className={`inline-flex w-8 h-8 rounded-md border-2 items-center justify-center text-base font-bold
                         ${st === 'done' ? 'bg-green-600 border-green-600 text-white'
                           : st === 'short' ? 'bg-amber-400 border-amber-400 text-white' : 'border-slate-400 text-transparent'}`}>
                         {st === 'short' ? '!' : <Check size={18} strokeWidth={3} />}
                       </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -299,18 +346,50 @@ export default function PickSheet() {
                   <td className={`${cell} text-right`}>{fmtQty(totalQty)}</td>
                   <td colSpan={1 + (hasLocation ? 1 : 0)} />
                 </tr>
+                {showCheck && (cutCount > 0 || extras.length > 0) && (
+                  <tr className="font-bold text-ink-700">
+                    <td colSpan={2 + (hasCode ? 1 : 0)} className={`${cell} pt-0 text-right`}>Supplied Qty{cutCount > 0 && ` (${cutCount} cut)`}{extras.length > 0 && ' incl. additional'}</td>
+                    <td className={`${cell} pt-0 text-right`}>{fmtQty(suppliedQty)}</td>
+                    <td colSpan={1 + (hasLocation ? 1 : 0)} />
+                  </tr>
+                )}
               </tfoot>
             )}
           </table>
 
+          {/* Items added by the checker */}
+          {extras.length > 0 && (
+            <div className="mt-5">
+              <div className="text-[11px] font-bold mb-1 flex items-center gap-1.5"><PackagePlus size={13} />Additional items (added at checking)</div>
+              <ExtraTable lines={extras} hasCode={hasCode || extras.some(l => l.item_code)} />
+            </div>
+          )}
+
+          {/* Checker's notes */}
+          {order.check_notes && (
+            <div className="mt-4 border border-slate-300 rounded-sm px-3 py-2">
+              <div className="text-[11px] font-bold flex items-center gap-1.5"><StickyNote size={13} />Notes</div>
+              <p className="whitespace-pre-line mt-0.5">{order.check_notes}</p>
+            </div>
+          )}
+
           {/* Footer — like the bottom of the printed copy */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 text-center text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 print:grid-cols-4 gap-3 mt-6 text-center text-xs">
             <Sign label="Taken By">
               <b>{order.picker_name || '—'}</b>
-              {order.picker_end && <div className="text-[10px] text-slate-500">{fmtTime(order.picker_end)}</div>}
+              {order.picker_end && <div className="text-[10px] text-slate-500">{fmtDateTime(order.picker_end)}</div>}
             </Sign>
-            <Sign label="Checked By/Date"><span className="text-slate-300">—</span></Sign>
-            <Sign label="Authorized By"><span className="text-slate-300">—</span></Sign>
+            <Sign label="Checked By/Date">
+              {order.checker_name ? (
+                <>
+                  <b>{order.checker_name}{order.checker2_name && ` & ${order.checker2_name}`}</b>
+                  {order.checker_end
+                    ? <div className="text-[10px] text-slate-500">{fmtDateTime(order.checker_end)}{order.checking_time && ` · ${order.checking_time}`}</div>
+                    : <div className="text-[10px] text-slate-500">checking…</div>}
+                </>
+              ) : <span className="text-slate-300">—</span>}
+            </Sign>
+            <Sign label="Authorized By">{order.approved_by_name ? <b>{order.approved_by_name}</b> : <span className="text-slate-300">—</span>}</Sign>
             <Sign label="No of Carton">
               {canEdit ? (
                 <input type="number" inputMode="numeric" min={0} value={cartons} onChange={e => setCartons(e.target.value)}
@@ -395,7 +474,43 @@ export default function PickSheet() {
   );
 }
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+export function ExtraTable({ lines, hasCode, onRemove }: { lines: Line[]; hasCode: boolean; onRemove?: (l: Line) => void }) {
+  const c = 'px-2 py-2 align-top';
+  return (
+    <table className="w-full border-collapse">
+      <thead>
+        <tr className="border-y border-slate-500 text-[11px] font-bold text-left">
+          <th className={`${c} w-8`}>#</th>
+          {hasCode && <th className={c}>Code</th>}
+          <th className={c}>Description</th>
+          <th className={`${c} text-right whitespace-nowrap`}>Qty. Unit</th>
+          {onRemove && <th className={`${c} w-10`}><span className="sr-only">Remove</span></th>}
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l, i) => (
+          <tr key={l.id} className="border-b border-slate-200">
+            <td className={`${c} font-bold`}>{i + 1}.</td>
+            {hasCode && <td className={`${c} text-xs font-semibold tabular-nums whitespace-nowrap`}>{l.item_code || ''}</td>}
+            <td className={c}>
+              <div className="font-bold uppercase leading-snug">{l.description || '—'}</div>
+              {l.added_by && <div className="text-[11px] text-slate-500">Added by {l.added_by}</div>}
+            </td>
+            <td className={`${c} text-right whitespace-nowrap`}><b className="text-base">{fmtQty(l.qty)}</b> <span className="text-xs font-semibold">{l.unit || 'Pcs'}</span></td>
+            {onRemove && (
+              <td className={`${c} text-right`}>
+                <button onClick={() => onRemove(l)} aria-label={`Remove ${l.description || l.item_code}`}
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-md text-ink-400 hover:text-red-700 hover:bg-red-50"><X size={16} /></button>
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <>
       <dt className="text-slate-600 whitespace-nowrap">{label}</dt>
@@ -405,7 +520,7 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function Sign({ label, children }: { label: string; children: ReactNode }) {
+export function Sign({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col items-center">
       <div className="min-h-[2.5rem] flex flex-col items-center justify-end">{children}</div>
@@ -414,7 +529,7 @@ function Sign({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button onClick={onClick}
       className={`shrink-0 inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-xs font-medium border transition-colors
@@ -424,7 +539,7 @@ function Tab({ active, onClick, children }: { active: boolean; onClick: () => vo
   );
 }
 
-function Dialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function Dialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-[70] bg-ink-950/50 flex items-end sm:items-center justify-center p-3" onClick={onClose}>
       <div role="dialog" aria-modal="true" className="bg-white rounded-lg border border-ink-200 w-full max-w-sm p-5 shadow-pop" onClick={e => e.stopPropagation()}>{children}</div>
