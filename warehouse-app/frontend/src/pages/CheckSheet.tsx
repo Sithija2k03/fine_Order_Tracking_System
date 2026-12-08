@@ -98,7 +98,11 @@ export default function CheckSheet() {
     catch { /* saved again on finish */ }
   };
 
-  const openQty = (l: Line) => { setQtyLine(l); setQtyValue(fmtQty(l.checked_qty ?? l.qty)); };
+  const openQty = (l: Line) => {
+    setQtyLine(l);
+    const pickerShort = l.picked_qty !== null && l.picked_qty < l.qty ? l.picked_qty : null;
+    setQtyValue(fmtQty(l.checked_qty ?? pickerShort ?? l.qty));
+  };
   const saveQty = () => {
     if (!qtyLine) return;
     const n = Number(qtyValue);
@@ -255,10 +259,18 @@ export default function CheckSheet() {
                         <div className="text-xs text-brand-700 font-semibold mt-0.5">Qty changed: {fmtQty(l.checked_qty)} of {fmtQty(l.qty)} approved</div>
                       )}
                       {canEdit && st !== 'cut' && (
-                        <button onClick={e => { e.stopPropagation(); openQty(l); }}
-                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 underline underline-offset-2">
-                          <Pencil size={11} />{l.checked_qty != null ? 'Edit qty' : 'Change qty'}
-                        </button>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          {pickedShort && l.picked_qty! > 0 && l.checked_qty !== l.picked_qty && (
+                            <button onClick={e => { e.stopPropagation(); mark(l, 'ok', l.picked_qty); }}
+                              className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200">
+                              <Check size={13} strokeWidth={3} />Approve {fmtQty(l.picked_qty!)}
+                            </button>
+                          )}
+                          <button onClick={e => { e.stopPropagation(); openQty(l); }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 underline underline-offset-2">
+                            <Pencil size={12} />{l.checked_qty != null ? 'Edit qty' : 'Change qty'}
+                          </button>
+                        </div>
                       )}
                     </td>
                     <td className={`${cell} text-right whitespace-nowrap`}>
