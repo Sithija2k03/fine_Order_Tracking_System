@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, X, CircleCheck, TriangleAlert, Minus, Plus, PackagePlus, Search, StickyNote, Package, ListChecks, LoaderCircle,
+  ArrowLeft, Check, X, CircleCheck, TriangleAlert, Minus, Plus, PackagePlus, Search, StickyNote, Package, ListChecks, LoaderCircle, Pencil,
 } from 'lucide-react';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
 import { useToast } from '../components/Toast';
 import { DeliveryTag, Skeleton } from '../components/ui';
 import {
-  type Line, type Sheet, fmtQty, fmtDate, fmtDateTime, Row, Sign, Tab, Dialog, ExtraTable,
+  type Line, type Sheet, fmtQty, fmtDate, fmtDateTime, effQty, Row, Sign, Tab, Dialog, ExtraTable,
 } from './PickSheet';
 
 // ─────────────────────────────────────────────────────────────────────
@@ -40,6 +40,8 @@ export default function CheckSheet() {
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [qtyLine, setQtyLine] = useState<Line | null>(null);
+  const [qtyValue, setQtyValue] = useState('');
   const loadedInfo = useRef(false);
 
   // Cartons / notes saved earlier (draft, or by the other checker)
@@ -61,19 +63,23 @@ export default function CheckSheet() {
   const hasCode = lines.some(l => l.item_code);
   const shown = view === 'todo' ? items.filter(l => !l.check_status) : items;
   const totalQty = items.reduce((n, l) => n + l.qty, 0);
-  const suppliedQty = lines.filter(l => l.check_status !== 'cut').reduce((n, l) => n + l.qty, 0);
+  const suppliedQty = lines.reduce((n, l) => n + effQty(l), 0);
+  const changed = items.filter(l => l.checked_qty != null && l.check_status !== 'cut').length;
 
   const patchLine = (id: number, change: Partial<Line>) =>
     live.mutate(s => ({ ...s, lines: s.lines.map(l => (l.id === id ? { ...l, ...change } : l)) }));
 
-  const mark = async (l: Line, status: 'ok' | 'cut' | null) => {
+  // qty: undefined = leave as is, null = back to the ordered qty, number = approved qty
+  const mark = async (l: Line, status: 'ok' | 'cut' | null, qty?: number | null) => {
     if (!canEdit) { toast('❌ This order is not being checked by you'); return; }
-    const before = l.check_status ?? null;
-    patchLine(l.id, { check_status: status });
+    const before = { check_status: l.check_status ?? null, checked_qty: l.checked_qty ?? null };
+    const nextQty = status === 'cut' ? null : qty === undefined ? before.checked_qty : (qty === l.qty ? null : qty);
+    patchLine(l.id, { check_status: status, checked_qty: nextQty });
     try {
-      await api.patch(`/orders/${orderId}/check-lines/${l.id}`, { checker_id: checkerId, status });
+      await api.patch(`/orders/${orderId}/check-lines/${l.id}`,
+        { checker_id: checkerId, status, ...(qty !== undefined ? { qty } : {}) });
     } catch (err: any) {
-      patchLine(l.id, { check_status: before });
+      patchLine(l.id, before);
       toast(`❌ ${err.response?.data?.error || 'Not saved — check connection'}`);
     }
   };
@@ -90,6 +96,16 @@ export default function CheckSheet() {
     if (!canEdit) return;
     try { await api.patch(`/orders/${orderId}/check-info`, { checker_id: checkerId, cartons, notes }); }
     catch { /* saved again on finish */ }
+  };
+
+  const openQty = (l: Line) => { setQtyLine(l); setQtyValue(fmtQty(l.checked_qty ?? l.qty)); };
+  const saveQty = () => {
+    if (!qtyLine) return;
+    const n = Number(qtyValue);
+    if (qtyValue === '' || !Number.isFinite(n) || n < 0) { toast('❌ Enter the approved quantity'); return; }
+    if (n === 0) { mark(qtyLine, 'cut'); toast('Quantity 0, item marked as cut'); }
+    else mark(qtyLine, 'ok', n);
+    setQtyLine(null);
   };
 
   const removeExtra = async (l: Line) => {
@@ -235,9 +251,21 @@ export default function CheckSheet() {
                       {st !== 'cut' && l.picked_qty === null && order.picker_end && (
                         <div className="text-xs text-slate-500 mt-0.5">Not ticked by the picker</div>
                       )}
+                      {st !== 'cut' && l.checked_qty != null && (
+                        <div className="text-xs text-brand-700 font-semibold mt-0.5">Qty changed: {fmtQty(l.checked_qty)} of {fmtQty(l.qty)} approved</div>
+                      )}
+                      {canEdit && st !== 'cut' && (
+                        <button onClick={e => { e.stopPropagation(); openQty(l); }}
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 underline underline-offset-2">
+                          <Pencil size={11} />{l.checked_qty != null ? 'Edit qty' : 'Change qty'}
+                        </button>
+                      )}
                     </td>
                     <td className={`${cell} text-right whitespace-nowrap`}>
-                      <span className={`text-lg font-bold ${st === 'cut' ? 'line-through text-red-700' : st === 'ok' ? 'text-green-700' : ''}`}>{fmtQty(l.qty)}</span>
+                      {st !== 'cut' && l.checked_qty != null && <s className="text-xs text-slate-400 mr-1">{fmtQty(l.qty)}</s>}
+                      <span className={`text-lg font-bold ${st === 'cut' ? 'line-through text-red-700' : l.checked_qty != null ? 'text-brand-700' : st === 'ok' ? 'text-green-700' : ''}`}>
+                        {fmtQty(st !== 'cut' && l.checked_qty != null ? l.checked_qty : l.qty)}
+                      </span>
                       <span className="text-xs font-semibold ml-1">{l.unit || 'Pcs'}</span>
                     </td>
                     <td className={`${cell} text-center`}>
@@ -267,7 +295,7 @@ export default function CheckSheet() {
                   <td className={`${cell} text-right`}>{fmtQty(totalQty)}</td>
                   <td />
                 </tr>
-                {(cut > 0 || extras.length > 0) && (
+                {(cut > 0 || extras.length > 0 || changed > 0) && (
                   <tr className="font-bold text-ink-700">
                     <td colSpan={2 + (hasCode ? 1 : 0)} className={`${cell} pt-0 text-right`}>Supplied Qty</td>
                     <td className={`${cell} pt-0 text-right`}>{fmtQty(suppliedQty)}</td>
@@ -340,7 +368,7 @@ export default function CheckSheet() {
                 {items.length ? `${ok + cut} of ${items.length} checked` : 'No item list'}
               </div>
               <div className="text-xs text-ink-500 tabular-nums truncate">
-                {[todo && `${todo} to check`, cut && `${cut} cut`, extras.length && `${extras.length} added`, cartons && `${cartons} carton${cartons === '1' ? '' : 's'}`].filter(Boolean).join(' · ') || 'All checked'}
+                {[todo && `${todo} to check`, cut && `${cut} cut`, changed && `${changed} qty changed`, extras.length && `${extras.length} added`, cartons && `${cartons} carton${cartons === '1' ? '' : 's'}`].filter(Boolean).join(' · ') || 'All checked'}
               </div>
             </div>
             <button onClick={askFinish} disabled={busy}
@@ -349,6 +377,31 @@ export default function CheckSheet() {
             </button>
           </div>
         </div>
+      )}
+
+      {qtyLine && (
+        <Dialog onClose={() => setQtyLine(null)}>
+          <h3 className="text-base font-semibold text-ink-900">Change approved quantity</h3>
+          <p className="text-sm text-ink-700 mt-1">{qtyLine.item_code && <b className="mr-1">{qtyLine.item_code}</b>}{qtyLine.description}</p>
+          <p className="text-xs text-ink-500 mt-0.5 tabular-nums">Ordered: {fmtQty(qtyLine.qty)} {qtyLine.unit || 'Pcs'}</p>
+          <div className="flex items-center gap-2 mt-4">
+            <button onClick={() => setQtyValue(q => String(Math.max(0, (Number(q) || 0) - 1)))}
+              aria-label="One less" className="btn btn-secondary w-14 h-14 px-0"><Minus size={20} /></button>
+            <input type="number" inputMode="decimal" min={0} autoFocus value={qtyValue}
+              onChange={e => setQtyValue(e.target.value)} onKeyDown={e => e.key === 'Enter' && saveQty()}
+              className="input flex-1 min-w-0 h-14 text-center text-2xl font-semibold tabular-nums" />
+            <button onClick={() => setQtyValue(q => String((Number(q) || 0) + 1))}
+              aria-label="One more" className="btn btn-secondary w-14 h-14 px-0"><Plus size={20} /></button>
+          </div>
+          <p className="text-xs text-ink-500 mt-2">Only change this when a different quantity is approved, for example because of stock. The item is marked correct with this quantity.</p>
+          <div className="flex gap-2 mt-4">
+            {qtyLine.checked_qty != null && (
+              <button onClick={() => { mark(qtyLine, 'ok', null); setQtyLine(null); }} className="btn btn-secondary h-11">Reset</button>
+            )}
+            <button onClick={() => setQtyLine(null)} className="btn btn-secondary h-11 flex-1">Cancel</button>
+            <button onClick={saveQty} className="btn btn-primary h-11 flex-1">Save qty</button>
+          </div>
+        </Dialog>
       )}
 
       {adding && <AddItemDialog orderId={orderId!} checkerId={checkerId!} onClose={() => setAdding(false)}

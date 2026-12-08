@@ -321,6 +321,7 @@ async function storedLines(db, orderIds) {
   return m;
 }
 
+const optNum = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const validDate = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
 
 // Insert item lines for one order (the picker's digital sales order)
@@ -328,17 +329,19 @@ async function insertLines(client, orderId, rawItems) {
   const items = Array.isArray(rawItems) ? rawItems.filter(it => it && (it.item || it.qty || it.code)) : [];
   if (!items.length) return 0;
   await client.query(
-    `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location)
-     SELECT $1, n, c, d, q, u, l
-       FROM unnest($2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::text[])
-            AS t(n, c, d, q, u, l)`,
+    `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location, price, amount)
+     SELECT $1, n, c, d, q, u, l, pr, am
+       FROM unnest($2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::text[], $8::numeric[], $9::numeric[])
+            AS t(n, c, d, q, u, l, pr, am)`,
     [String(orderId),
      items.map((_, i) => i + 1),
      items.map(it => it.code || null),
      items.map(it => String(it.item || '').slice(0, 300)),
      items.map(it => Number(it.qty) || 0),
      items.map(it => it.unit || null),
-     items.map(it => it.location || null)]);
+     items.map(it => it.location || null),
+     items.map(it => optNum(it.price)),
+     items.map(it => optNum(it.amount))]);
   return items.length;
 }
 
@@ -362,13 +365,13 @@ async function insertManyLines(client, groups) {
     if (!g.orderId) continue;
     const items = Array.isArray(g.items) ? g.items.filter(it => it && (it.item || it.qty || it.code)) : [];
     items.forEach((it, i) => rows.push([g.orderId, i + 1, it.code || null, String(it.item || '').slice(0, 300),
-      Number(it.qty) || 0, it.unit || null, it.location || null]));
+      Number(it.qty) || 0, it.unit || null, it.location || null, optNum(it.price), optNum(it.amount)]));
   }
   if (!rows.length) return 0;
   await client.query(
-    `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location)
-     SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::text[])`,
-    [0, 1, 2, 3, 4, 5, 6].map(k => rows.map(r => r[k])));
+    `INSERT INTO order_lines (order_id, line_no, item_code, description, qty, unit, location, price, amount)
+     SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::text[], $8::numeric[], $9::numeric[])`,
+    [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => rows.map(r => r[k])));
   return rows.length;
 }
 
@@ -618,6 +621,7 @@ const SHEET_LINES_SQL = `
          l.qty::float AS qty, l.location,
          l.picked_qty::float AS picked_qty, l.picked_at,
          l.check_status, l.checked_at, l.is_extra, l.added_by,
+         l.checked_qty::float AS checked_qty, l.price::float AS price, l.amount::float AS amount,
          (mc.item_code IS NOT NULL OR mn.item_code IS NOT NULL)            AS from_master
     FROM order_lines l
     LEFT JOIN LATERAL (
@@ -639,7 +643,7 @@ router.get('/:id/sheet', async (req, res) => {
     const order = await pool.query(
       `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.department,
               o.customer_name, o.sales_rep, o.customer_address, o.customer_phone, o.order_type,
-              o.report_date, o.cartons, o.check_notes, o.created_at,
+              o.report_date, o.cartons, o.check_notes, o.created_at, o.updated_at,
               o.picker_start, o.picker_end, o.picker_id, p.name AS picker_name,
               o.checker_id::text AS checker_id, c.name AS checker_name,
               o.checker2_id::text AS checker2_id, c2.name AS checker2_name,
@@ -677,18 +681,29 @@ const cleanText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(
 const toCartons = (v) => (v === '' || v === null || v === undefined ? null
   : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 10000 ? Number(v) : undefined);
 
-// Mark an item: status 'ok' (picked correctly), 'cut' (not supplied) or null (undo)
+// Mark an item: status 'ok' (picked correctly), 'cut' (not supplied) or null (undo).
+// Optional `qty`: a different quantity approved at checking (e.g. limited stock).
+// Send qty: null to go back to the ordered quantity.
 router.patch('/:id/check-lines/:lineId', async (req, res) => {
   const { checker_id } = req.body;
   const status = req.body.status ?? null;
   if (![null, 'ok', 'cut'].includes(status)) return res.status(400).json({ error: 'Invalid status' });
+  const hasQty = Object.prototype.hasOwnProperty.call(req.body, 'qty');
+  const qty = hasQty && req.body.qty !== null && req.body.qty !== '' ? Number(req.body.qty) : null;
+  if (hasQty && qty !== null && (!Number.isFinite(qty) || qty < 0)) return res.status(400).json({ error: 'Enter a quantity of 0 or more' });
   try {
     const bad = await checkerGuard(req.params.id, checker_id);
     if (bad) return res.status(bad.code).json({ error: bad.error });
     const r = await pool.query(
-      `UPDATE order_lines SET check_status = $3, checked_at = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END
-        WHERE id = $2 AND order_id = $1 RETURNING id, check_status, checked_at`,
-      [req.params.id, req.params.lineId, status]);
+      `UPDATE order_lines
+          SET check_status = $3,
+              checked_at   = CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END,
+              checked_qty  = CASE WHEN $3::text = 'cut' THEN NULL
+                                  WHEN $4::boolean THEN NULLIF($5::numeric, qty)
+                                  ELSE checked_qty END
+        WHERE id = $2 AND order_id = $1
+        RETURNING id, check_status, checked_at, checked_qty::float AS checked_qty`,
+      [req.params.id, req.params.lineId, status, hasQty, qty]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Item not found' });
     res.json(r.rows[0]);
   } catch (err) {

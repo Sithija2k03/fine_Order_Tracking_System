@@ -30,6 +30,9 @@ export interface Line {
   is_extra?: boolean;
   added_by?: string | null;
   from_master?: boolean;
+  checked_qty?: number | null;
+  price?: number | null;
+  amount?: number | null;
 }
 export interface SheetOrder {
   id: string;
@@ -68,6 +71,14 @@ export const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixe
 export const fmtDate = (d: string) => new Date(d.length === 10 ? d + 'T00:00:00' : d)
   .toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
 export const fmtTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// Quantity actually supplied after checking (cut → 0, changed qty → the approved qty)
+export const effQty = (l: Line) => (l.check_status === 'cut' ? 0 : l.checked_qty ?? l.qty);
+export const fmtMoney = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const lineTotal = (l: Line): number | null => {
+  if (l.amount != null && l.qty) return (l.amount / l.qty) * effQty(l);
+  if (l.price != null) return l.price * effQty(l);
+  return null;
+};
 export const fmtDateTime = (d: string) => `${fmtDate(d)} ${fmtTime(d)}`;
 const stateOf = (l: Line): 'todo' | 'done' | 'short' =>
   l.picked_qty === null ? 'todo' : l.picked_qty >= l.qty ? 'done' : 'short';
@@ -103,7 +114,8 @@ export default function PickSheet() {
   const showCheck = !pickerId && !!order && (['CHECKING', 'DONE'].includes(order.status) || lines.some(l => l.check_status));
   const extras = lines.filter(l => l.is_extra);
   const cutCount = lines.filter(l => l.check_status === 'cut').length;
-  const suppliedQty = lines.filter(l => l.check_status !== 'cut').reduce((n, l) => n + l.qty, 0);
+  const suppliedQty = lines.reduce((n, l) => n + effQty(l), 0);
+  const changedCount = lines.filter(l => l.checked_qty != null && l.check_status !== 'cut').length;
 
   const done  = lines.filter(l => stateOf(l) === 'done').length;
   const short = lines.filter(l => stateOf(l) === 'short').length;
@@ -224,7 +236,8 @@ export default function PickSheet() {
         )}
 
         {/* ── The "paper" ── */}
-        <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900 print:shadow-none print:border-0 print:px-0">
+        <PrintCopy order={order} lines={lines} />
+        <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900 print:hidden">
           <div className="flex justify-between items-baseline -mt-1 mb-1">
             <span className="hidden print:block text-base font-bold">FINE ENTERPRISES · SALES ORDER</span>
             <span className="ml-auto text-[11px] italic text-slate-500">
@@ -318,7 +331,10 @@ export default function PickSheet() {
                       )}
                     </td>
                     <td className={`${cell} text-right whitespace-nowrap`}>
-                      <span className={`text-lg font-bold ${cut ? 'line-through text-red-700' : !showCheck && st === 'done' ? 'text-green-700' : ''}`}>{fmtQty(l.qty)}</span>
+                      {showCheck && !cut && l.checked_qty != null && <s className="text-xs text-slate-400 mr-1">{fmtQty(l.qty)}</s>}
+                      <span className={`text-lg font-bold ${cut ? 'line-through text-red-700' : showCheck && l.checked_qty != null ? 'text-brand-700' : !showCheck && st === 'done' ? 'text-green-700' : ''}`}>
+                        {fmtQty(showCheck && !cut && l.checked_qty != null ? l.checked_qty : l.qty)}
+                      </span>
                       <span className="text-xs font-semibold ml-1">{l.unit || 'Pcs'}</span>
                     </td>
                     {hasLocation && <td className={`${cell} hidden sm:table-cell font-semibold text-xs`}>{l.location || ''}</td>}
@@ -346,7 +362,7 @@ export default function PickSheet() {
                   <td className={`${cell} text-right`}>{fmtQty(totalQty)}</td>
                   <td colSpan={1 + (hasLocation ? 1 : 0)} />
                 </tr>
-                {showCheck && (cutCount > 0 || extras.length > 0) && (
+                {showCheck && (cutCount > 0 || extras.length > 0 || changedCount > 0) && (
                   <tr className="font-bold text-ink-700">
                     <td colSpan={2 + (hasCode ? 1 : 0)} className={`${cell} pt-0 text-right`}>Supplied Qty{cutCount > 0 && ` (${cutCount} cut)`}{extras.length > 0 && ' incl. additional'}</td>
                     <td className={`${cell} pt-0 text-right`}>{fmtQty(suppliedQty)}</td>
@@ -470,6 +486,123 @@ export default function PickSheet() {
           </div>
         </Dialog>
       )}
+    </div>
+  );
+}
+
+// ── Printed copy (A4) — laid out like the BusyWin printed sales order ──
+// Only rendered when printing. The signature row sits at the bottom of the page.
+function PrintCopy({ order, lines }: { order: SheetOrder; lines: Line[] }) {
+  const main = lines.filter(l => !l.is_extra);
+  const extras = lines.filter(l => l.is_extra);
+  const all = [...main, ...extras];
+  const hasCode = all.some(l => l.item_code);
+  const hasLoc = all.some(l => l.location);
+  const hasPrice = all.some(l => l.price != null || l.amount != null);
+  const checked = all.some(l => l.check_status);
+  const grand = all.reduce((n, l) => n + (lineTotal(l) ?? 0), 0);
+  const th = 'font-bold text-left px-1.5 pb-1.5 whitespace-nowrap';
+  const td = 'px-1.5 py-1.5 align-top';
+  const time = (d?: string | null) => (d ? fmtDateTime(d) : '');
+
+  return (
+    <div className="hidden print:flex flex-col min-h-[268mm] text-[12.5px] leading-snug text-black">
+      <div className="text-right italic text-[12px] mb-2">Digital Copy</div>
+
+      {/* Header */}
+      <div className="grid grid-cols-[1.1fr_1fr] gap-6">
+        <div>
+          <div>Customer Details :</div>
+          <div className="uppercase">{order.customer_name || '—'}</div>
+          {order.customer_address && <div className="uppercase whitespace-pre-line">{order.customer_address}</div>}
+          {order.customer_phone && <div>{order.customer_phone}</div>}
+        </div>
+        <table className="self-start"><tbody>
+          {([
+            ['Fine.Order No.', order.so_number],
+            ['Dated', fmtDate(order.report_date || order.created_at)],
+            ['Sales Rep', order.sales_rep || ''],
+            ['Delivery Type', order.delivery_type || ''],
+            ['Note', order.order_type || ''],
+          ] as [string, string][]).map(([k, v]) => (
+            <tr key={k}><td className="pr-3 whitespace-nowrap">{k}</td><td className="pr-2">:</td><td>{v}</td></tr>
+          ))}
+        </tbody></table>
+      </div>
+
+      {/* Items */}
+      <table className="w-full mt-5 border-collapse">
+        <thead>
+          <tr className="border-b border-black">
+            <th className={th}>S.N.</th>
+            {hasCode && <th className={th}>Code</th>}
+            <th className={th}>Description of Goods</th>
+            {hasPrice && <th className={`${th} text-right`}>Price</th>}
+            <th className={`${th} text-right`}>Qty. Unit</th>
+            {hasLoc && <th className={th}>Location</th>}
+            {checked && <th className={`${th} text-center`}>Chk</th>}
+            {hasPrice && <th className={`${th} text-right`}>Grand Total</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {all.map((l, i) => {
+            const cut = l.check_status === 'cut';
+            const changed = !cut && l.checked_qty != null;
+            const price = l.price ?? (l.amount != null && l.qty ? l.amount / l.qty : null);
+            const total = lineTotal(l);
+            return (
+              <tr key={l.id} className="break-inside-avoid">
+                <td className={td}>{i + 1}.</td>
+                {hasCode && <td className={`${td} font-bold whitespace-nowrap`}>{l.item_code || ''}</td>}
+                <td className={`${td} font-bold uppercase`}>
+                  <span className={cut ? 'line-through' : ''}>{l.description}</span>
+                  {cut && <span className="ml-1.5 normal-case font-semibold">(cut — not supplied)</span>}
+                  {l.is_extra && <span className="ml-1.5 normal-case font-semibold">(added at checking)</span>}
+                </td>
+                {hasPrice && <td className={`${td} text-right whitespace-nowrap`}>{price != null ? fmtMoney(price) : ''}</td>}
+                <td className={`${td} text-right whitespace-nowrap font-bold`}>
+                  {changed && <s className="font-normal mr-1">{fmtQty(l.qty)}</s>}
+                  <span className={cut ? 'line-through' : ''}>{fmtQty(changed ? l.checked_qty! : l.qty)}</span> {l.unit || 'Pcs'}
+                </td>
+                {hasLoc && <td className={`${td} whitespace-nowrap`}>{l.location || ''}</td>}
+                {checked && <td className={`${td} text-center font-bold`}>{l.check_status === 'ok' ? '✓' : cut ? '✗' : ''}</td>}
+                {hasPrice && <td className={`${td} text-right whitespace-nowrap font-bold`}>{total != null ? fmtMoney(total) : ''}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {order.check_notes && (
+        <div className="mt-4"><span className="font-bold">Notes : </span><span className="whitespace-pre-line">{order.check_notes}</span></div>
+      )}
+
+      {/* Bottom of the page */}
+      <div className="mt-auto pt-10 break-inside-avoid">
+        {hasPrice && (
+          <div className="flex justify-end gap-10 font-bold mb-6 pr-1.5">
+            <span>Grand Total</span><span className="tabular-nums">{grand.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+          </div>
+        )}
+        <div className="grid grid-cols-4 gap-6 items-end text-center">
+          <PrintSign label="Taken By" name={order.picker_name} sub={time(order.picker_end)} />
+          <PrintSign label="Checked By/Date"
+            name={[order.checker_name, order.checker2_name].filter(Boolean).join(' & ')}
+            sub={order.checker_end ? time(order.checker_end) : ''} />
+          <PrintSign label="Authorized By" name={order.approved_by_name} sub="" />
+          <PrintSign label="No of Carton" name={order.cartons != null ? String(order.cartons) : ''} sub="" big />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PrintSign({ label, name, sub, big }: { label: string; name?: string | null; sub: string; big?: boolean }) {
+  return (
+    <div>
+      <div className={`min-h-[2.6rem] flex flex-col justify-end ${big ? 'text-lg' : ''} font-bold`}>{name || ''}</div>
+      <div className="text-[10px] min-h-[0.9rem]">{sub}</div>
+      <div className="border-t border-black pt-1 mt-0.5">{label}</div>
     </div>
   );
 }

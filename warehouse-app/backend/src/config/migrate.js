@@ -88,6 +88,9 @@ const STATEMENTS = [
   `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS is_extra BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS added_by TEXT`,
   `ALTER TABLE orders ADD COLUMN IF NOT EXISTS check_notes TEXT`,
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS checked_qty NUMERIC`,   // qty approved at checking, if changed
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS price NUMERIC`,
+  `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS amount NUMERIC`,
 
   // Profile photos for pickers / checkers (role = 'picker' | 'checker')
   `CREATE TABLE IF NOT EXISTS person_photos (

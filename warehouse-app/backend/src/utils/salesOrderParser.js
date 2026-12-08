@@ -53,7 +53,8 @@ const COLUMNS = {
   unit:        ['unit', 'uom'],
   itemCode:    ['code', 'itemcode', 'productcode', 'partno'],
   location:    ['location', 'binlocation', 'bin', 'rack'],
-  amount:      ['amount', 'value'],
+  price:       ['price', 'rate', 'unitprice', 'listprice'],
+  amount:      ['amount', 'value', 'grandtotal', 'total', 'netamount'],
 };
 const REQUIRED = ['soNumber', 'type'];
 
@@ -196,6 +197,8 @@ async function parseSalesOrderReport(buffer) {
         unit:     clean(get(row, 'unit')),
         code,
         location: clean(get(row, 'location')),
+        price:    map.price === undefined ? null : toNum(get(row, 'price')),
+        amount:   map.amount === undefined ? null : toNum(get(row, 'amount')),
       });
       lineRows++;
     }
