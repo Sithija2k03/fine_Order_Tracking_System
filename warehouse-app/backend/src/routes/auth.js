@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const auth = require('../middleware/auth');
-const { newUserIdSql } = require('../config/migrate');
+const migrate = require('../config/migrate');
 
 const ROLES = ['superadmin', 'admin', 'checker', 'picker'];
 
@@ -13,7 +13,7 @@ router.post('/login', async (req, res) => {
   const { username, password } = req.body;
   try {
     const result = await pool.query(
-      'SELECT * FROM users WHERE lower(username) = lower($1) ORDER BY (username = $1) DESC LIMIT 1', [String(username || '').trim()]
+      'SELECT * FROM users WHERE lower(username::text) = lower($1::text) ORDER BY (username::text = $1::text) DESC LIMIT 1', [String(username || '').trim()]
     );
     const user = result.rows[0];
     if (!user) return res.status(401).json({ error: 'Invalid credentials' });
@@ -31,6 +31,18 @@ router.post('/login', async (req, res) => {
     res.json({ token, username: user.username, role });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Setup check — which starting accounts exist and whether creating them failed.
+// Shows no passwords or hashes.
+router.get('/setup-status', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT username, role FROM users WHERE lower(username::text) IN ('sithija', 'picker', 'checker')`);
+    res.json({ accounts: r.rows, seed: migrate.seedStatus });
+  } catch (err) {
+    res.status(500).json({ error: err.message, seed: migrate.seedStatus });
   }
 });
 
@@ -56,14 +68,11 @@ router.post('/users', superOnly, async (req, res) => {
   if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
   if (!ROLES.includes(role)) return res.status(400).json({ error: 'Choose a role' });
   try {
-    const exists = await pool.query('SELECT 1 FROM users WHERE lower(username) = lower($1)', [username]);
+    const exists = await pool.query('SELECT 1 FROM users WHERE lower(username::text) = lower($1::text)', [username]);
     if (exists.rows[0]) return res.status(409).json({ error: 'That username is already taken' });
     const hash = await bcrypt.hash(password, 10);
-    const idSql = await newUserIdSql();
     const r = await pool.query(
-      `INSERT INTO users (${idSql ? 'id, ' : ''}username, password_hash, role)
-       SELECT ${idSql ? idSql + ', ' : ''}$1, $2, $3
-       RETURNING id::text AS id, username, role, created_at`, [username, hash, role]);
+      (await migrate.insertUserSql(false)) + ' RETURNING id::text AS id, username, role, created_at', [username, hash, role]);
     res.status(201).json(r.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -81,7 +90,7 @@ router.patch('/users/:id', superOnly, async (req, res) => {
   try {
     const hash = password !== undefined ? await bcrypt.hash(String(password), 10) : null;
     const r = await pool.query(
-      `UPDATE users SET role = COALESCE($2, role), password_hash = COALESCE($3, password_hash)
+      `UPDATE users SET role = COALESCE($2::text, role), password_hash = COALESCE($3::text, password_hash)
         WHERE id::text = $1 RETURNING id::text AS id, username, role, created_at`,
       [req.params.id, role ?? null, hash]);
     if (!r.rows[0]) return res.status(404).json({ error: 'User not found' });

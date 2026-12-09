@@ -10,6 +10,9 @@ const SEED_USERS = [
   ['Checker', '$2b$10$/EAg02UsuL5/y33ZvyKf9u2gZXlfDssSrmgVHmyLHpSaQ9fc8RNiS', 'checker'],
 ];
 
+// Outcome of the last seeding run — shown by GET /api/auth/setup-status
+const seedStatus = { ranAt: null, error: null, created: [] };
+
 // Works whatever the users.id column is (uuid / integer, with or without a default)
 async function newUserIdSql() {
   const r = await pool.query(
@@ -22,13 +25,50 @@ async function newUserIdSql() {
   return 'md5(random()::text)';
 }
 
-async function seedUsers() {
+// Other required columns the users table may have (e.g. name, email, is_active):
+// fill them with a sensible value so a new account can always be inserted.
+async function extraUserColumns() {
+  const r = await pool.query(
+    `SELECT column_name, data_type FROM information_schema.columns
+      WHERE table_name = 'users' AND table_schema = current_schema()
+        AND is_nullable = 'NO' AND column_default IS NULL
+        AND column_name NOT IN ('id', 'username', 'password_hash', 'role')`);
+  return r.rows.map(c => {
+    const t = c.data_type;
+    const v = /char|text/.test(t) ? (/mail/i.test(c.column_name) ? `lower($1::text) || '@local'` : '$1::text')
+      : t === 'boolean' ? (/active|enabled/i.test(c.column_name) ? 'true' : 'false')
+      : /timestamp|date/.test(t) ? 'NOW()'
+      : /int|numeric|double|real/.test(t) ? '0'
+      : t === 'uuid' ? 'gen_random_uuid()'
+      : `NULL`;
+    return { col: `"${c.column_name}"`, val: v };
+  });
+}
+
+// Builds "INSERT INTO users (...) SELECT ..." for $1 username, $2 hash, $3 role
+async function insertUserSql(whereNotExists) {
   const idSql = await newUserIdSql();
-  for (const [u, h, role] of SEED_USERS) {
-    await pool.query(
-      `INSERT INTO users (${idSql ? 'id, ' : ''}username, password_hash, role)
-       SELECT ${idSql ? idSql + ', ' : ''}$1, $2, $3
-       WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))`, [u, h, role]);
+  const extra = await extraUserColumns();
+  const cols = [...(idSql ? ['id'] : []), 'username', 'password_hash', 'role', ...extra.map(e => e.col)];
+  // Explicit ::text casts — username may be VARCHAR, and $1 is used in several places
+  const vals = [...(idSql ? [idSql] : []), '$1::text', '$2::text', '$3::text', ...extra.map(e => e.val)];
+  return `INSERT INTO users (${cols.join(', ')}) SELECT ${vals.join(', ')}`
+    + (whereNotExists ? ` WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username::text) = lower($1::text))` : '');
+}
+
+async function seedUsers() {
+  seedStatus.ranAt = new Date().toISOString();
+  seedStatus.error = null;
+  seedStatus.created = [];
+  try {
+    const sql = await insertUserSql(true);
+    for (const [u, h, role] of SEED_USERS) {
+      const r = await pool.query(sql + ' RETURNING username', [u, h, role]);
+      if (r.rowCount) seedStatus.created.push(u);
+    }
+  } catch (err) {
+    seedStatus.error = err.message;
+    throw err;
   }
 }
 
@@ -125,6 +165,21 @@ const STATEMENTS = [
 
   // User roles: superadmin | admin | checker | picker (existing logins are admins)
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'admin'`,
+  `DO $$
+   DECLARE c record;
+   BEGIN
+     FOR c IN SELECT conname FROM pg_constraint
+               WHERE conrelid = 'users'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%role%'
+     LOOP
+       EXECUTE format('ALTER TABLE users DROP CONSTRAINT %I', c.conname);
+     END LOOP;
+     IF (SELECT data_type FROM information_schema.columns
+          WHERE table_name = 'users' AND column_name = 'role' AND table_schema = current_schema()) <> 'text' THEN
+       ALTER TABLE users ALTER COLUMN role DROP DEFAULT;
+       ALTER TABLE users ALTER COLUMN role TYPE TEXT USING role::text;
+       ALTER TABLE users ALTER COLUMN role SET DEFAULT 'admin';
+     END IF;
+   END $$`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()`,
   // Profile photos for pickers / checkers (role = 'picker' | 'checker')
   `CREATE TABLE IF NOT EXISTS person_photos (
@@ -166,3 +221,5 @@ module.exports = async function migrate(attempt = 1) {
   console.log(failed ? `⚠️  Migrations finished with ${failed} error(s)` : '✅ Database migrations checked');
 };
 module.exports.newUserIdSql = newUserIdSql;
+module.exports.insertUserSql = insertUserSql;
+module.exports.seedStatus = seedStatus;
