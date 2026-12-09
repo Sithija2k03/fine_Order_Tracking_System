@@ -56,6 +56,13 @@ async function insertUserSql(whereNotExists) {
     + (whereNotExists ? ` WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username::text) = lower($1::text))` : '');
 }
 
+// One-off changes that must run only once (not on every restart)
+async function runOnce(key, fn) {
+  await pool.query('CREATE TABLE IF NOT EXISTS app_once (key TEXT PRIMARY KEY, done_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+  const r = await pool.query('INSERT INTO app_once (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key', [key]);
+  if (r.rowCount) await fn();
+}
+
 async function seedUsers() {
   seedStatus.ranAt = new Date().toISOString();
   seedStatus.error = null;
@@ -66,6 +73,15 @@ async function seedUsers() {
       const r = await pool.query(sql + ' RETURNING username', [u, h, role]);
       if (r.rowCount) seedStatus.created.push(u);
     }
+    // "Sithija" already existed as an admin login → make it the super admin with the
+    // requested password, once. Later password / role changes from the Users page stay.
+    await runOnce('sithija-superadmin-v1', async () => {
+      const [, hash] = SEED_USERS[0];
+      const r = await pool.query(
+        `UPDATE users SET role = 'superadmin', password_hash = $1::text
+          WHERE lower(username::text) = 'sithija' RETURNING username`, [hash]);
+      if (r.rowCount) seedStatus.created.push('Sithija (upgraded to super admin)');
+    });
   } catch (err) {
     seedStatus.error = err.message;
     throw err;
