@@ -25,6 +25,8 @@ interface Order {
   lines_short?: number;
   lines_unchecked?: number;
   line_count?: number;
+  customer_name?: string | null;
+  order_date?: string;
 }
 
 interface CheckerData {
@@ -63,8 +65,9 @@ function ShortNote({ o }: { o: Order }) {
   );
 }
 
-function Modal({ orderId, soNumber, onYes, onNo, onClose }: {
-  orderId: string; soNumber: string; onYes: (id: string) => void; onNo: (id: string) => void; onClose: () => void;
+function Modal({ orderId, soNumber, status, picker, onYes, onNo, onClose }: {
+  orderId: string; soNumber: string; status?: string; picker?: string;
+  onYes: (id: string) => void; onNo: (id: string) => void; onClose: () => void;
 }) {
   return (
     <Dialog title={`Start checking ${soNumber}`} onClose={onClose}
@@ -72,6 +75,12 @@ function Modal({ orderId, soNumber, onYes, onNo, onClose }: {
         <button onClick={() => onNo(orderId)} className="btn btn-secondary h-11 flex-1 sm:flex-none">Check alone</button>
         <button onClick={() => onYes(orderId)} className="btn btn-primary h-11 flex-1 sm:flex-none">Request 2nd checker</button>
       </>}>
+      {status && status !== 'PICKED' && (
+        <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2">
+          {status === 'PICKING' ? `${picker || 'The picker'} has not pressed Finish. Picking will be closed now.`
+            : 'The picker has not marked this order as picked. You can still check it.'}
+        </p>
+      )}
       <p>Does this order need a second checker? If yes, it appears on the other checkers' screens until someone joins.</p>
     </Dialog>
   );
@@ -96,7 +105,8 @@ export default function CheckerDashboard() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
 
   // Modal state
-  const [modalOrder, setModalOrder] = useState<{ id: string; so_number: string } | null>(null);
+  const [modalOrder, setModalOrder] = useState<{ id: string; so_number: string; status?: string; picker?: string } | null>(null);
+  const [q, setQ] = useState('');
 
   // Move an order between lists instantly, then save; on failure reload the truth
   const navigate = useNavigate();
@@ -125,7 +135,7 @@ export default function CheckerDashboard() {
 
   // Checker clicks Start Checking → show modal
   const handleStartChecking = (order: Order) => {
-    setModalOrder({ id: order.id, so_number: order.so_number });
+    setModalOrder({ id: order.id, so_number: order.so_number, status: order.status, picker: order.picker_name });
   };
 
   // Modal: No — just start normally
@@ -177,7 +187,7 @@ export default function CheckerDashboard() {
   return (
     <Page>
       {modalOrder && (
-        <Modal orderId={modalOrder.id} soNumber={modalOrder.so_number}
+        <Modal orderId={modalOrder.id} soNumber={modalOrder.so_number} status={modalOrder.status} picker={modalOrder.picker}
           onYes={handleModalYes} onNo={handleModalNo} onClose={() => setModalOrder(null)} />
       )}
 
@@ -195,7 +205,7 @@ export default function CheckerDashboard() {
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-5">
-        <StatCard compact label="Ready to check" value={availableOrders.length} tone="sky" icon={<PackageCheck size={16} />} />
+        <StatCard compact label="Picked, ready" value={availableOrders.filter(o => o.status === 'PICKED').length} tone="sky" icon={<PackageCheck size={16} />} />
         <StatCard compact label="Need 2nd checker" value={needSecondChecker.length} tone="violet" icon={<Users size={16} />} />
         <StatCard compact label="Checking now" value={myOrders.length + myOrdersAsChecker2.length} tone="amber" icon={<Search size={16} />} />
         <StatCard compact label="Done today" value={doneOrders.length} tone="green" icon={<CircleCheck size={16} />} />
@@ -249,24 +259,55 @@ export default function CheckerDashboard() {
         </div>
       )}
 
-      {section('Ready to check', availableOrders.length,
-        availableOrders.length === 0 ? (
-          <div className="panel">
-            <EmptyState icon={<Inbox size={28} />} title="Nothing ready to check" hint="Orders appear here as soon as a picker finishes." />
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {availableOrders.map(o => card(o, {
-              badge: 'PICKED',
-              action: (
-                <button onClick={() => handleStartChecking(o)} disabled={busy.has(o.id)} className="btn btn-primary btn-lg w-full">
-                  <Search size={18} /> Start checking
-                </button>
-              ),
-            }))}
-          </div>
-        )
-      )}
+      {/* Every open order — whether or not the picker pressed start / finish */}
+      <section className="mb-6">
+        <h2 className="text-sm font-semibold text-ink-700 mb-2 flex items-center gap-2">
+          Orders to check <span className="tag bg-ink-200 text-ink-700 tabular-nums">{availableOrders.length}</span>
+        </h2>
+        <div className="relative mb-2">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400 pointer-events-none" />
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search SO number, customer or picker"
+            aria-label="Search orders" className="input h-11 pl-9 text-base" />
+        </div>
+        {(() => {
+          const t = q.trim().toLowerCase();
+          const list = availableOrders.filter(o => !t || o.so_number.toLowerCase().includes(t)
+            || (o.customer_name || '').toLowerCase().includes(t) || (o.picker_name || '').toLowerCase().includes(t));
+          if (!list.length) return (
+            <div className="panel"><EmptyState icon={<Inbox size={28} />} title={t ? 'No orders match this search' : 'No open orders'}
+              hint={t ? 'Check the SO number.' : 'New orders appear here as soon as they are uploaded.'} /></div>
+          );
+          const today = new Date().toISOString().slice(0, 10);
+          return (
+            <ul className="panel divide-y divide-ink-200">
+              {list.map(o => (
+                <li key={o.id} className={`flex items-center gap-3 px-3 py-3 ${PRIORITY_TYPES.includes(o.delivery_type) ? 'shadow-[inset_3px_0_0_#FACC15]' : ''}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-base font-semibold text-ink-900 tabular-nums">{o.so_number}</span>
+                      {o.status === 'PICKED' ? <StatusBadge status="PICKED" />
+                        : o.status === 'PICKING' ? <span className="tag bg-amber-100 text-amber-900">Still picking</span>
+                        : <span className="tag bg-ink-100 text-ink-600">Not marked picked</span>}
+                      {o.order_date && o.order_date !== today && <span className="tag bg-ink-100 text-ink-600">From {o.order_date.slice(8, 10)}/{o.order_date.slice(5, 7)}</span>}
+                    </div>
+                    <div className="text-sm text-ink-500 truncate mt-0.5">
+                      {[o.picker_name ? `Picker: ${o.picker_name}` : 'No picker', o.customer_name].filter(Boolean).join(' · ')}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                      <DeliveryTag type={o.delivery_type} />
+                      {(o.lines_short || 0) > 0 && <span className="tag bg-amber-50 text-amber-800 border border-amber-200">{o.lines_short} short</span>}
+                    </div>
+                  </div>
+                  <button onClick={() => handleStartChecking(o)} disabled={busy.has(o.id)}
+                    className={`btn h-11 px-3 shrink-0 ${o.status === 'PICKED' ? 'btn-primary' : 'btn-secondary'}`}>
+                    <Search size={16} />Check
+                  </button>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
+      </section>
 
       {doneOrders.length > 0 && section('Completed today', doneOrders.length,
         <div className="panel divide-y divide-ink-100">

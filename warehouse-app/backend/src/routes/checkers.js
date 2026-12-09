@@ -53,9 +53,11 @@ router.get('/:id/orders', async (req, res) => {
         WHERE c.id = $1`, [req.params.id]
     );
 
-    // Orders ready to be checked (PICKED status)
+    // Every open order of the checker's department (last 7 days) can be checked —
+    // whether or not the picker pressed start / finish. Picked ones come first.
     const q_available = pool.query(
-      `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type,
+      `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.customer_name,
+              TO_CHAR(o.created_at, 'YYYY-MM-DD') AS order_date,
               (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short,
               (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NULL)::int AS lines_unchecked,
               (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text)::int AS line_count,
@@ -63,12 +65,16 @@ router.get('/:id/orders', async (req, res) => {
               p.name AS picker_name,
               c.name AS checker1_name
        FROM orders o
+       JOIN checkers me ON me.id::text = $1
        LEFT JOIN pickers p ON o.picker_id = p.id
        LEFT JOIN checkers c ON o.checker_id = c.id
-       WHERE o.status = 'PICKED'
-         AND DATE(o.created_at) = CURRENT_DATE
-         AND (o.needs_second_checker = false OR o.needs_second_checker IS NULL)
-       ORDER BY o.picker_end ASC`
+       WHERE o.status IN ('UNASSIGNED', 'ASSIGNED', 'PICKING', 'PICKED')
+         AND o.department = me.department
+         AND o.created_at >= CURRENT_DATE - 6
+       ORDER BY CASE o.status WHEN 'PICKED' THEN 0 WHEN 'PICKING' THEN 1 WHEN 'ASSIGNED' THEN 2 ELSE 3 END,
+                (o.delivery_type IN ('Pronto', 'Transport')) DESC,
+                o.picker_end ASC NULLS LAST, o.so_number`,
+      [req.params.id]
     );
 
     // Orders needing second checker (PICKED, needs_second_checker=true, no checker2 yet)

@@ -80,6 +80,7 @@ const STATEMENTS = [
      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
    )`,
   `CREATE INDEX IF NOT EXISTS idx_item_master_code_up ON item_master (upper(item_code))`,
+  `CREATE INDEX IF NOT EXISTS idx_item_master_codekey ON item_master (upper(regexp_replace(item_code, '[^A-Za-z0-9]', '', 'g')))`,
   `CREATE INDEX IF NOT EXISTS idx_item_master_name_norm ON item_master (upper(regexp_replace(btrim(item_name), '\\s+', ' ', 'g')))`,
 
   // Checking on the digital sales order: per-item result, extra items, notes

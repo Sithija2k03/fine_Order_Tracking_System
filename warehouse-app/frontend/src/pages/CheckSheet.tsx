@@ -180,6 +180,16 @@ export default function CheckSheet() {
           </div>
         )}
 
+        {items.some(l => !l.description) && (
+          <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-3 py-2.5 text-sm">
+            <TriangleAlert size={16} className="shrink-0 mt-0.5" />
+            <span>
+              {items.filter(l => !l.description).length} item{items.filter(l => !l.description).length === 1 ? ' has' : 's have'} no name because the code is not in the item master.
+              Ask the admin to upload the latest item master (Admin → Item master).
+            </span>
+          </div>
+        )}
+
         {/* ── The "paper" ── */}
         <div className="bg-white shadow-panel rounded-sm border border-ink-300 px-3 sm:px-6 py-4 text-[13px] text-ink-900">
           <div className="text-right text-[11px] italic text-slate-500 -mt-1 mb-1">Digital Copy · checking</div>

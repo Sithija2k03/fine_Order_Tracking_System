@@ -613,9 +613,11 @@ router.patch('/:id/assign', auth, async (req, res) => {
 // Order header + item lines. Public like the picker dashboard.
 // Item code / name missing on the report are completed from the item master.
 const NORM = (x) => `upper(regexp_replace(btrim(${x}), '\\s+', ' ', 'g'))`;
+// Item codes compared without spaces, dashes, dots or case ("FE-0570" = "fe 0570" = "FE0570")
+const CODEKEY = (x) => `upper(regexp_replace(${x}, '[^A-Za-z0-9]', '', 'g'))`;
 const SHEET_LINES_SQL = `
   SELECT l.id, l.line_no,
-         COALESCE(NULLIF(btrim(l.item_code), ''), mn.item_code)            AS item_code,
+         COALESCE(mc.item_code, NULLIF(btrim(l.item_code), ''), mn.item_code) AS item_code,
          COALESCE(NULLIF(btrim(l.description), ''), mc.item_name, '')     AS description,
          COALESCE(NULLIF(btrim(l.unit), ''), mc.unit, mn.unit)            AS unit,
          l.qty::float AS qty, l.location,
@@ -627,7 +629,8 @@ const SHEET_LINES_SQL = `
     LEFT JOIN LATERAL (
       SELECT m.item_code, m.item_name, m.unit FROM item_master m
        WHERE NULLIF(btrim(l.item_code), '') IS NOT NULL
-         AND upper(m.item_code) = upper(btrim(l.item_code))
+         AND ${CODEKEY('m.item_code')} = ${CODEKEY('l.item_code')}
+       ORDER BY (upper(m.item_code) = upper(btrim(l.item_code))) DESC
        LIMIT 1) mc ON true
     LEFT JOIN LATERAL (
       SELECT m.item_code, m.item_name, m.unit FROM item_master m
@@ -726,7 +729,7 @@ router.post('/:id/extra-lines', async (req, res) => {
     // Fill the missing half from the item master
     const m = await pool.query(
       `SELECT item_code, item_name, unit FROM item_master
-        WHERE ($1 <> '' AND upper(item_code) = upper($1)) OR ($1 = '' AND ${NORM('item_name')} = ${NORM('$2')})
+        WHERE ($1 <> '' AND ${CODEKEY('item_code')} = ${CODEKEY('$1')}) OR ($1 = '' AND ${NORM('item_name')} = ${NORM('$2')})
         LIMIT 1`, [code, name]);
     if (m.rows[0]) { code = code || m.rows[0].item_code; name = name || m.rows[0].item_name; unit = unit || m.rows[0].unit || ''; }
     const who = await pool.query('SELECT name FROM checkers WHERE id::text = $1', [String(checker_id)]);
@@ -847,6 +850,31 @@ router.patch('/:id/start-picking', async (req, res) => {
   }
 });
 
+// Start / finish picking for several orders at once (picker's dashboard).
+// Body: { picker_id, ids: [...], action: 'start' | 'finish' }
+// Finishing also works for orders the picker never started (start time = finish time).
+router.post('/picking-bulk', async (req, res) => {
+  const { picker_id, action } = req.body;
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map(String).slice(0, 500) : [];
+  if (!picker_id || !ids.length) return res.status(400).json({ error: 'No orders selected' });
+  if (!['start', 'finish'].includes(action)) return res.status(400).json({ error: 'Invalid action' });
+  try {
+    const r = action === 'start'
+      ? await pool.query(
+          `UPDATE orders SET status = 'PICKING', picker_start = NOW(), updated_at = NOW()
+            WHERE id::text = ANY($1::text[]) AND picker_id::text = $2 AND status = 'ASSIGNED'
+            RETURNING id::text AS id`, [ids, String(picker_id)])
+      : await pool.query(
+          `UPDATE orders SET status = 'PICKED', picker_start = COALESCE(picker_start, NOW()),
+                  picker_end = NOW(), idle_start = NOW(), updated_at = NOW()
+            WHERE id::text = ANY($1::text[]) AND picker_id::text = $2 AND status IN ('ASSIGNED', 'PICKING')
+            RETURNING id::text AS id`, [ids, String(picker_id)]);
+    res.json({ updated: r.rowCount, ids: r.rows.map(x => x.id) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // End picking
 router.patch('/:id/end-picking', async (req, res) => {
   const { picker_id } = req.body;
@@ -881,10 +909,12 @@ router.patch('/:id/start-checking-with-second', async (req, res) => {
        SET status               = 'CHECKING',
            checker_id           = $1,
            checker_start        = NOW(),
+           picker_end           = CASE WHEN status = 'PICKING' THEN NOW() ELSE picker_end END,
+           idle_start           = CASE WHEN status = 'PICKING' THEN NOW() ELSE idle_start END,
            idle_end             = NOW(),
            needs_second_checker = true,
            updated_at           = NOW()
-       WHERE id = $2 AND status = 'PICKED' RETURNING *`,
+       WHERE id = $2 AND status IN ('UNASSIGNED','ASSIGNED','PICKING','PICKED') RETURNING *`,
       [checker_id, req.params.id]
     );
     if (!result.rows[0]) return res.status(400).json({ error: 'Order not ready for checking' });
@@ -956,9 +986,11 @@ router.patch('/:id/start-checking', async (req, res) => {
        SET status        = 'CHECKING',
            checker_id    = $1,
            checker_start = NOW(),
+           picker_end    = CASE WHEN status = 'PICKING' THEN NOW() ELSE picker_end END,
+           idle_start    = CASE WHEN status = 'PICKING' THEN NOW() ELSE idle_start END,
            idle_end      = NOW(),
            updated_at    = NOW()
-       WHERE id = $2 AND status = 'PICKED' RETURNING *`,
+       WHERE id = $2 AND status IN ('UNASSIGNED','ASSIGNED','PICKING','PICKED') RETURNING *`,
       [checker_id, req.params.id]
     );
     if (!result.rows[0]) return res.status(400).json({ error: 'Order not ready for checking' });

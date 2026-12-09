@@ -46,11 +46,14 @@ router.get('/:id/orders', async (req, res) => {
 
     const orders = await pool.query(
       `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.customer_name,
+        TO_CHAR(o.created_at, 'YYYY-MM-DD') AS order_date, o.picker_start,
         (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text)::int AS line_count,
         (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NOT NULL)::int AS lines_done,
         (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id::text AND l.picked_qty IS NOT NULL AND l.picked_qty < l.qty)::int AS lines_short
        FROM orders o
-       WHERE o.picker_id = $1 AND DATE(o.created_at) = CURRENT_DATE AND o.status <> 'CANCELLED'
+       WHERE o.picker_id = $1 AND o.status <> 'CANCELLED'
+         AND (DATE(o.created_at) = CURRENT_DATE
+              OR (o.status IN ('ASSIGNED', 'PICKING') AND o.created_at >= CURRENT_DATE - 14))
        ORDER BY o.created_at DESC`,
       [req.params.id]
     );
