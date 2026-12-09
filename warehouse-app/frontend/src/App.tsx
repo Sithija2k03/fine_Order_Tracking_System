@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { type ReactElement } from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
+import Gate from './components/Gate';
+import UsersPage from './pages/admin/UsersPage';
 import LoginPage from './pages/LoginPage';
 import RoleSelectPage from './pages/RoleSelectPage';
 import DepartmentSelectPage from './pages/DepartmentSelectPage';
@@ -19,11 +20,6 @@ import SignOffPage from './pages/admin/SignOffPage';
 import AppShell from './components/AppShell';
 import { ToastProvider } from './components/Toast';
 
-function ProtectedRoute({ children }: { children: ReactElement }) {
-  const { isAdmin } = useAuth();
-  return isAdmin ? children : <Navigate to="/login" />;
-}
-
 function App() {
   return (
     <AuthProvider>
@@ -31,25 +27,27 @@ function App() {
       <BrowserRouter>
         <AppShell>
         <Routes>
-          {/* Public */}
           <Route path="/" element={<RoleSelectPage />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/pickers" element={<PickerSelectPage />} />
-          <Route path="/picker/:id" element={<PickerDashboard />} />
-          <Route path="/picker/:id/pick/:orderId" element={<PickSheet />} />
-          <Route path="/sheet/:orderId" element={<PickSheet />} />
-          <Route path="/checkers" element={<CheckerSelectPage />} />
-          <Route path="/checker/:id" element={<CheckerDashboard />} />
-          <Route path="/checker/:id/check/:orderId" element={<CheckSheet />} />
 
-          {/* Admin */}
-          <Route path="/admin" element={<ProtectedRoute><DepartmentSelectPage /></ProtectedRoute>} />
-          <Route path="/admin/:department" element={<ProtectedRoute><AdminDashboard /></ProtectedRoute>} />
-          <Route path="/admin/:department/orders" element={<ProtectedRoute><OrdersPage /></ProtectedRoute>} />
-          <Route path="/admin/:department/approved" element={<ProtectedRoute><ApprovedOrdersPage /></ProtectedRoute>} />
-          <Route path="/admin/items" element={<ProtectedRoute><ItemMasterPage /></ProtectedRoute>} />
-          <Route path="/admin/:department/completed" element={<ProtectedRoute><CompletedOrdersPage /></ProtectedRoute>} />
-          <Route path="/admin/:department/signoff" element={<ProtectedRoute><SignOffPage /></ProtectedRoute>} />
+          {/* Picker / checker screens — open without signing in on shared devices */}
+          <Route path="/pickers" element={<Gate perm="pickers"><PickerSelectPage /></Gate>} />
+          <Route path="/picker/:id" element={<Gate perm="pickers"><PickerDashboard /></Gate>} />
+          <Route path="/picker/:id/pick/:orderId" element={<Gate perm="pickers"><PickSheet /></Gate>} />
+          <Route path="/checkers" element={<Gate perm="checkers"><CheckerSelectPage /></Gate>} />
+          <Route path="/checker/:id" element={<Gate perm="checkers"><CheckerDashboard /></Gate>} />
+          <Route path="/checker/:id/check/:orderId" element={<Gate perm="checkers"><CheckSheet /></Gate>} />
+          <Route path="/sheet/:orderId" element={<Gate perm={['orders', 'completed', 'checkers']}><PickSheet /></Gate>} />
+
+          {/* Office — by role */}
+          <Route path="/admin" element={<Gate perm="orders"><DepartmentSelectPage /></Gate>} />
+          <Route path="/admin/users" element={<Gate perm="users"><UsersPage /></Gate>} />
+          <Route path="/admin/items" element={<Gate perm="items"><ItemMasterPage /></Gate>} />
+          <Route path="/admin/:department" element={<Gate perm="team"><AdminDashboard /></Gate>} />
+          <Route path="/admin/:department/orders" element={<Gate perm="orders"><OrdersPage /></Gate>} />
+          <Route path="/admin/:department/approved" element={<Gate perm="approved"><ApprovedOrdersPage /></Gate>} />
+          <Route path="/admin/:department/completed" element={<Gate perm="completed"><CompletedOrdersPage /></Gate>} />
+          <Route path="/admin/:department/signoff" element={<Gate perm="signoff"><SignOffPage /></Gate>} />
 
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

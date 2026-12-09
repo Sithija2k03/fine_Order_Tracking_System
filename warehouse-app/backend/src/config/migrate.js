@@ -2,6 +2,36 @@ const pool = require('./db');
 
 // Runs when the server starts. Every statement is idempotent
 // (IF NOT EXISTS), so it is safe on every deploy — no manual SQL in Neon needed.
+// Starting accounts — created only if the username does not exist yet.
+// Passwords are stored as bcrypt hashes; change them from the Users page.
+const SEED_USERS = [
+  ['Sithija', '$2b$10$sLm/euGVeZ2Y76Vlplu0RuyF81L7RKFobP1.MnKXUKmKM4w7A3HTi', 'superadmin'],
+  ['Picker',  '$2b$10$A7R1sVj3bm/Ok5HKvRN1XuJmMy1fg0.HKaVbTeuccvhEL6VfPtB1K', 'picker'],
+  ['Checker', '$2b$10$/EAg02UsuL5/y33ZvyKf9u2gZXlfDssSrmgVHmyLHpSaQ9fc8RNiS', 'checker'],
+];
+
+// Works whatever the users.id column is (uuid / integer, with or without a default)
+async function newUserIdSql() {
+  const r = await pool.query(
+    `SELECT data_type, column_default FROM information_schema.columns
+      WHERE table_name = 'users' AND column_name = 'id' AND table_schema = current_schema()`);
+  const col = r.rows[0];
+  if (!col || col.column_default) return null;            // database fills it in
+  if (col.data_type === 'uuid') return 'gen_random_uuid()';
+  if (/int|numeric/.test(col.data_type)) return '(SELECT COALESCE(MAX(id), 0) + 1 FROM users)';
+  return 'md5(random()::text)';
+}
+
+async function seedUsers() {
+  const idSql = await newUserIdSql();
+  for (const [u, h, role] of SEED_USERS) {
+    await pool.query(
+      `INSERT INTO users (${idSql ? 'id, ' : ''}username, password_hash, role)
+       SELECT ${idSql ? idSql + ', ' : ''}$1, $2, $3
+       WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))`, [u, h, role]);
+  }
+}
+
 const STATEMENTS = [
   // Picker acknowledgement signatures — one row per signature taken.
   // IDs are stored as text so this works whatever type the existing tables use.
@@ -93,6 +123,9 @@ const STATEMENTS = [
   `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS price NUMERIC`,
   `ALTER TABLE order_lines ADD COLUMN IF NOT EXISTS amount NUMERIC`,
 
+  // User roles: superadmin | admin | checker | picker (existing logins are admins)
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'admin'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()`,
   // Profile photos for pickers / checkers (role = 'picker' | 'checker')
   `CREATE TABLE IF NOT EXISTS person_photos (
      role       TEXT        NOT NULL,
@@ -129,5 +162,7 @@ module.exports = async function migrate(attempt = 1) {
       console.error('⚠️  Migration step failed:', err.message);
     }
   }
+  try { await seedUsers(); } catch (err) { failed++; console.error('⚠️  Seeding users failed:', err.message); }
   console.log(failed ? `⚠️  Migrations finished with ${failed} error(s)` : '✅ Database migrations checked');
 };
+module.exports.newUserIdSql = newUserIdSql;

@@ -6,6 +6,8 @@ import { useLive } from '../../lib/useLive';
 import { deptLabel as labelFor } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
 import { downloadSignoffReport } from '../../lib/exportReport';
+import { useAuth } from '../../context/AuthContext';
+import { NO_ACCESS } from '../../lib/permissions';
 import { Page, StatusBadge, DeliveryTag, Dialog, EmptyState, Skeleton, StatCard, PRIORITY_TYPES } from '../../components/ui';
 import {
   Upload, PenLine, Download, Plus, Search, ArrowUpDown, ArrowUp, ArrowDown, Trash2, Undo2, Ban, X, Zap,
@@ -96,6 +98,10 @@ export default function OrdersPage() {
   const { department } = useParams<{ department: string }>();
   const navigate = useNavigate();
   const toast = useToast();
+  const { can } = useAuth();
+  // Upload / add / cancel / approve / delete are admin-only; checkers can view and assign
+  const allowed = (perm: 'orders.manage' | 'export') => { if (can(perm)) return true; toast(NO_ACCESS, { type: 'error' }); return false; };
+  const openUpload = () => { if (allowed('orders.manage')) setShowUpload(true); };
   const dept = department || 'machinery';
   const deptLabel = labelFor(dept);
 
@@ -161,6 +167,7 @@ export default function OrdersPage() {
 
   // ── Add one order manually ──
   const addOrder = async () => {
+    if (!allowed('orders.manage')) return;
     if (!soNumber.trim() || !size || !deliveryType) {
       toast('❌ Please fill SO Number, Size and Delivery Type');
       return;
@@ -291,6 +298,7 @@ export default function OrdersPage() {
   };
 
   const deleteOrder = (order: Order) => {
+    if (!allowed('orders.manage')) return;
     setConfirmBox({
       title: `Delete ${order.so_number}?`,
       body: 'This order will be removed from the list.',
@@ -301,6 +309,7 @@ export default function OrdersPage() {
   };
 
   const deleteSelected = () => {
+    if (!allowed('orders.manage')) return;
     const chosen = orders.filter(o => selected.has(o.id));
     if (!chosen.length) return;
     const started = chosen.filter(o => !ASSIGNABLE.includes(o.status)).length;
@@ -343,6 +352,7 @@ export default function OrdersPage() {
   };
 
   const cancelSelected = () => {
+    if (!allowed('orders.manage')) return;
     const chosen = orders.filter(o => selected.has(o.id) && o.status !== 'CANCELLED');
     if (!chosen.length) return;
     const started = chosen.filter(o => !ASSIGNABLE.includes(o.status)).length;
@@ -361,9 +371,10 @@ export default function OrdersPage() {
     });
   };
 
-  const restoreOrders = (ids: string[]) => setCancelled(ids, false);
+  const restoreOrders = (ids: string[]) => { if (allowed('orders.manage')) setCancelled(ids, false); };
 
   const approveOrder = (order: Order) => {
+    if (!allowed('orders.manage')) return;
     if (order.approved) return;
     setConfirmBox({
       title: `Approve ${order.so_number}?`,
@@ -385,6 +396,7 @@ export default function OrdersPage() {
 
   const [exporting, setExporting] = useState(false);
   const exportOrders = async () => {
+    if (!allowed('export')) return;
     if (exporting) return;
     setExporting(true);
     toast('Preparing report…', { type: 'info', ms: 1500 });
@@ -547,11 +559,11 @@ export default function OrdersPage() {
               <button onClick={() => setDate(today)} className="btn btn-secondary rounded-l-none -ml-px">Today</button>
             )}
           </div>
-          <button onClick={() => setShowUpload(true)} className="btn btn-primary shrink-0"><Upload size={16} />Upload<span className="hidden sm:inline -ml-1"> report</span></button>
+          <button onClick={openUpload} className="btn btn-primary shrink-0"><Upload size={16} />Upload<span className="hidden sm:inline -ml-1"> report</span></button>
           <button onClick={() => navigate(`/admin/${dept}/signoff?date=${date}`)} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Picker sign-off"><PenLine size={16} /><span className="max-sm:hidden">Sign-off</span></button>
           <button onClick={() => navigate(`/admin/${dept}/completed`)} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Find and print completed orders"><Printer size={16} /><span className="max-sm:hidden">Print</span></button>
           <button onClick={exportOrders} disabled={exporting} className="btn btn-secondary shrink-0 max-sm:w-9 max-sm:px-0" title="Export to Excel"><Download size={16} /><span className="max-sm:hidden">Export</span></button>
-          <button onClick={() => setShowAddForm(!showAddForm)} className="btn btn-ghost shrink-0 max-sm:hidden" title="Add a single order manually">
+          <button onClick={() => allowed('orders.manage') && setShowAddForm(!showAddForm)} className="btn btn-ghost shrink-0 max-sm:hidden" title="Add a single order manually">
             <Plus size={16} />Add order
           </button>
         </div>
@@ -653,7 +665,7 @@ export default function OrdersPage() {
           <span className="flex-1">
             <b className="font-semibold tabular-nums">{missingItems}</b> open order{missingItems === 1 ? ' has' : 's have'} no item list, so pickers will see an empty sales order. Re-upload today's report to add the items.
           </span>
-          <button onClick={() => setShowUpload(true)} className="btn btn-sm btn-secondary shrink-0"><Upload size={14} />Upload</button>
+          <button onClick={openUpload} className="btn btn-sm btn-secondary shrink-0"><Upload size={14} />Upload</button>
         </div>
       )}
       {freshCount > 0 && (
@@ -749,7 +761,7 @@ export default function OrdersPage() {
           <EmptyState icon={<Inbox size={30} />}
             title={orders.length ? 'No orders match these filters' : `No orders for ${date === today ? 'today' : dayLabel}`}
             hint={orders.length ? 'Clear the search, stage or delivery filters to see more.' : 'Upload the sales order report to create today\'s orders.'}
-            action={!orders.length && <button onClick={() => setShowUpload(true)} className="btn btn-primary"><Upload size={16} />Upload report</button>} />
+            action={!orders.length && <button onClick={openUpload} className="btn btn-primary"><Upload size={16} />Upload report</button>} />
         )}
 
         {/* Desktop table */}

@@ -5,6 +5,8 @@ import { photoUrl, uploadPhoto, removePhoto, type PersonRole } from '../../lib/p
 import api from '../../api/index';
 import { deptLabel } from '../../lib/dept';
 import { useToast } from '../../components/Toast';
+import { useAuth } from '../../context/AuthContext';
+import { NO_ACCESS } from '../../lib/permissions';
 import { Page, PageHeader, EmptyState, Avatar } from '../../components/ui';
 
 interface Picker { id: string; name: string; photo_at?: string | number | null; }
@@ -14,6 +16,8 @@ export default function AdminDashboard() {
   const { department } = useParams<{ department: string }>();
   const navigate = useNavigate();
   const toast = useToast();
+  const { can } = useAuth();
+  const canEdit = () => { if (can('team.edit')) return true; toast(NO_ACCESS, { type: 'error' }); return false; };
 
   const [pickers, setPickers] = useState<Picker[]>([]);
   const [checkers, setCheckers] = useState<Checker[]>([]);
@@ -46,6 +50,7 @@ export default function AdminDashboard() {
     if (role === 'picker') setPickers(upd); else setCheckers(upd);
   };
   const choosePhoto = (role: PersonRole, p: { id: string; name: string }) => {
+    if (!canEdit()) return;
     target.current = { role, id: p.id, name: p.name };
     fileInput.current?.click();
   };
@@ -63,6 +68,7 @@ export default function AdminDashboard() {
     } finally { setPhotoBusy(null); }
   };
   const dropPhoto = async (role: PersonRole, p: { id: string; name: string }) => {
+    if (!canEdit()) return;
     setPhotoBusy(p.id);
     try {
       await removePhoto(role, p.id);
@@ -73,6 +79,7 @@ export default function AdminDashboard() {
   };
 
   const addPicker = async () => {
+    if (!canEdit()) return;
     if (!newPicker.trim()) return;
     setLoading(true);
     try {
@@ -85,6 +92,7 @@ export default function AdminDashboard() {
   };
 
   const addChecker = async () => {
+    if (!canEdit()) return;
     if (!newChecker.trim()) return;
     setLoading(true);
     try {
@@ -97,6 +105,7 @@ export default function AdminDashboard() {
   };
 
   const deletePicker = async (id: string) => {
+    if (!canEdit()) return;
     if (!confirm('Remove this picker?')) return;
     try {
       await api.delete(`/pickers/${id}`);
@@ -106,6 +115,7 @@ export default function AdminDashboard() {
   };
 
   const deleteChecker = async (id: string) => {
+    if (!canEdit()) return;
     if (!confirm('Remove this checker?')) return;
     try {
       await api.delete(`/checkers/${id}`);

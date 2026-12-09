@@ -19,7 +19,7 @@ const upload = multer({
 // ─── GET ROUTES (named before /:id) ──────────────────────────────────
 
 // Get all orders
-router.get('/', auth, async (req, res) => {
+router.get('/', auth.staff, async (req, res) => {
   const { department, date } = req.query;
   const filterDate = date || new Date().toISOString().split('T')[0];
   try {
@@ -72,7 +72,7 @@ router.get('/', auth, async (req, res) => {
 
 // Search SO numbers across ALL dates (the Orders page date filter doesn't apply).
 // GET /orders/search?q=1290&department=assembly → newest first, max 30
-router.get('/search', auth, async (req, res) => {
+router.get('/search', auth.staff, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const { department } = req.query;
   if (q.length < 2) return res.json([]);
@@ -97,7 +97,7 @@ router.get('/search', auth, async (req, res) => {
 
 // Completed (checked) orders for reprinting — any date.
 // GET /orders/completed?q=&from=YYYY-MM-DD&to=YYYY-MM-DD&department=
-router.get('/completed', auth, async (req, res) => {
+router.get('/completed', auth.staff, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const { department, from, to } = req.query;
   const params = [];
@@ -137,7 +137,7 @@ router.get('/completed', auth, async (req, res) => {
 });
 
 // Excel export: picker sign-off sheet (with signature images + HOD column) and order details
-router.get('/export-xlsx', auth, async (req, res) => {
+router.get('/export-xlsx', auth.staff, async (req, res) => {
   const date = req.query.date || new Date().toISOString().split('T')[0];
   const { department } = req.query;
   try {
@@ -153,7 +153,7 @@ router.get('/export-xlsx', auth, async (req, res) => {
 });
 
 // Export orders — named route, MUST be before /:id
-router.get('/export', auth, async (req, res) => {
+router.get('/export', auth.admin, async (req, res) => {
   const { date, department } = req.query;
   try {
     const result = await pool.query(`
@@ -194,7 +194,7 @@ router.get('/export', auth, async (req, res) => {
 
 // Approved orders — named route, MUST be before /:id
 // Approved orders — named route, MUST be before /:id
-router.get('/approved', auth, async (req, res) => {
+router.get('/approved', auth.admin, async (req, res) => {
   const { date, department } = req.query;
   try {
     const result = await pool.query(`
@@ -238,7 +238,7 @@ router.get('/approved', auth, async (req, res) => {
 
 // ─── POST ────────────────────────────────────────────────────────────
 
-router.post('/', auth, async (req, res) => {
+router.post('/', auth.admin, async (req, res) => {
   const { so_number, size, delivery_type, department } = req.body;
   try {
     const result = await pool.query(
@@ -255,7 +255,7 @@ router.post('/', auth, async (req, res) => {
 // ─── SALES ORDER REPORT UPLOAD ───────────────────────────────────────
 // Step 1: upload the ERP report as-is → returns one row per sales order
 //         (blank rows filled down, G → Giving, size suggested). Saves nothing.
-router.post('/upload/preview', auth, (req, res) => {
+router.post('/upload/preview', auth.admin, (req, res) => {
   upload.single('file')(req, res, async (uploadErr) => {
     if (uploadErr) {
       const msg = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'File is too large (max 10 MB)' : uploadErr.message;
@@ -380,7 +380,7 @@ async function insertManyLines(client, groups) {
 // Orders already in the system for this department are skipped, not duplicated.
 // Also accepts `backfill: [{ so_number, items, customer, salesman }]` — orders already in
 // the system that have no item list yet get one (nothing else about them changes).
-router.post('/bulk', auth, async (req, res) => {
+router.post('/bulk', auth.admin, async (req, res) => {
   const { department } = req.body;
   const orders = Array.isArray(req.body.orders) ? req.body.orders : [];
   const backfill = Array.isArray(req.body.backfill) ? req.body.backfill : [];
@@ -509,7 +509,7 @@ router.post('/bulk', auth, async (req, res) => {
 
 // Mark orders as cancelled (keeps them in the list, out of pickers' and checkers' queues)
 // Body: { order_ids: [...] }
-router.patch('/cancel', auth, async (req, res) => {
+router.patch('/cancel', auth.admin, async (req, res) => {
   const { order_ids } = req.body;
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders selected' });
   try {
@@ -528,7 +528,7 @@ router.patch('/cancel', auth, async (req, res) => {
 });
 
 // Undo a cancellation — the order goes back to the status it had before
-router.patch('/restore', auth, async (req, res) => {
+router.patch('/restore', auth.admin, async (req, res) => {
   const { order_ids } = req.body;
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders selected' });
   try {
@@ -551,7 +551,7 @@ router.patch('/restore', auth, async (req, res) => {
 // their picking start time is cleared (the picking timer starts again on re-assign).
 // Orders already PICKED or further along can't be unassigned.
 // Body: { order_ids: [...] }
-router.patch('/unassign', auth, async (req, res) => {
+router.patch('/unassign', auth.staff, async (req, res) => {
   const { order_ids } = req.body;
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders selected' });
   try {
@@ -576,7 +576,7 @@ router.patch('/unassign', auth, async (req, res) => {
 
 // Assign many orders to one picker in a single request (multi-select on the Orders page)
 // Body: { order_ids: [...], picker_id }
-router.patch('/assign-bulk', auth, async (req, res) => {
+router.patch('/assign-bulk', auth.staff, async (req, res) => {
   const { order_ids, picker_id } = req.body;
   if (!picker_id) return res.status(400).json({ error: 'Choose a picker' });
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders selected' });
@@ -594,7 +594,7 @@ router.patch('/assign-bulk', auth, async (req, res) => {
 });
 
 // Assign picker
-router.patch('/:id/assign', auth, async (req, res) => {
+router.patch('/:id/assign', auth.staff, async (req, res) => {
   const { picker_id } = req.body;
   try {
     const result = await pool.query(
@@ -1020,7 +1020,7 @@ router.patch('/:id/end-checking', async (req, res) => {
 });
 
 // 6. Approve order
-router.patch('/:id/approve', auth, async (req, res) => {
+router.patch('/:id/approve', auth.admin, async (req, res) => {
   try {
     const approverId   = req.user.id;
     const approverName = req.user.username;
@@ -1088,7 +1088,7 @@ async function runDelete(ids, includeStarted) {
 
 // Bulk delete. Body: { order_ids: [...], include_started?: boolean }
 // Without include_started only UNASSIGNED / ASSIGNED orders are deleted.
-router.post('/bulk-delete', auth, async (req, res) => {
+router.post('/bulk-delete', auth.admin, async (req, res) => {
   const { order_ids, include_started } = req.body;
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders selected' });
   try {
@@ -1099,7 +1099,7 @@ router.post('/bulk-delete', auth, async (req, res) => {
 });
 
 // Delete one order (not yet started)
-router.delete('/:id', auth, async (req, res) => {
+router.delete('/:id', auth.admin, async (req, res) => {
   try {
     const check = await pool.query('SELECT status FROM orders WHERE id = $1', [req.params.id]);
     if (!check.rows[0]) return res.status(404).json({ error: 'Order not found' });

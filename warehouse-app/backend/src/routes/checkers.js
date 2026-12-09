@@ -21,7 +21,7 @@ router.get('/', async (req, res) => {
 });
 
 // Add checker (admin only)
-router.post('/', auth, async (req, res) => {
+router.post('/', auth.admin, async (req, res) => {
   const { name, department } = req.body;
   try {
     const result = await pool.query(
@@ -35,7 +35,7 @@ router.post('/', auth, async (req, res) => {
 });
 
 // Delete checker (admin only)
-router.delete('/:id', auth, async (req, res) => {
+router.delete('/:id', auth.admin, async (req, res) => {
   try {
     await pool.query('UPDATE checkers SET active = false WHERE id = $1', [req.params.id]);
     res.json({ message: 'Checker removed' });

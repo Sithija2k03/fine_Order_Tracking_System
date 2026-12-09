@@ -69,7 +69,7 @@ router.get('/:id/orders', async (req, res) => {
 });
 
 // Add picker (admin only)
-router.post('/', auth, async (req, res) => {
+router.post('/', auth.admin, async (req, res) => {
   const { name, department } = req.body;
   if (!name || !department) {
     return res.status(400).json({ error: 'Name and department are required' });
@@ -87,7 +87,7 @@ router.post('/', auth, async (req, res) => {
 });
 
 // Delete picker (admin only)
-router.delete('/:id', auth, async (req, res) => {
+router.delete('/:id', auth.admin, async (req, res) => {
   try {
     await pool.query(
       'UPDATE pickers SET active = false WHERE id = $1',

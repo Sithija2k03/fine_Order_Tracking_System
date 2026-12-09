@@ -28,7 +28,7 @@ router.get('/:role/:id', async (req, res) => {
 });
 
 // Upload / replace (admin only). Body: { image: "data:image/jpeg;base64,…" }
-router.put('/:role/:id', auth, async (req, res) => {
+router.put('/:role/:id', auth.admin, async (req, res) => {
   const table = ROLES[req.params.role];
   if (!table) return res.status(400).json({ error: 'Unknown role' });
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(req.body?.image || '');
@@ -50,7 +50,7 @@ router.put('/:role/:id', auth, async (req, res) => {
   }
 });
 
-router.delete('/:role/:id', auth, async (req, res) => {
+router.delete('/:role/:id', auth.admin, async (req, res) => {
   if (!ROLES[req.params.role]) return res.status(400).json({ error: 'Unknown role' });
   try {
     await pool.query('DELETE FROM person_photos WHERE role = $1 AND person_id = $2', [req.params.role, req.params.id]);

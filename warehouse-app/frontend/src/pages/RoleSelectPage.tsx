@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ChevronRight, PackageSearch, ClipboardCheck, LayoutDashboard, LogIn } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getRememberedDept, isDept } from '../lib/dept';
@@ -8,14 +8,15 @@ const adminHome = () => { const d = getRememberedDept(); return isDept(d) ? `/ad
 
 export default function RoleSelectPage() {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, role } = useAuth();
+  if (role === 'picker') return <Navigate to="/pickers" replace />;
 
   const roles = [
     { tone: 'bg-sky-600', icon: PackageSearch,  title: 'Picker',  desc: 'See your assigned orders and pick items off the sales order', to: '/pickers' },
     { tone: 'bg-violet-600', icon: ClipboardCheck, title: 'Checker', desc: 'Check picked orders and close them', to: '/checkers' },
     isAdmin
-      ? { tone: 'bg-brand-600', icon: LayoutDashboard, title: 'Admin', desc: 'Orders, assignments, sign-offs and reports', to: adminHome() }
-      : { tone: 'bg-ink-700', icon: LogIn, title: 'Admin sign in', desc: 'Upload reports and assign orders', to: '/login' },
+      ? { tone: 'bg-brand-600', icon: LayoutDashboard, title: 'Office', desc: 'Orders, assignments, sign-offs and reports', to: adminHome() }
+      : { tone: 'bg-ink-700', icon: LogIn, title: 'Sign in', desc: 'Admin, checker or picker account', to: '/login' },
   ];
 
   return (

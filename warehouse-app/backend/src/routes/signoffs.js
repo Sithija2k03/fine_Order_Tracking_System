@@ -9,7 +9,7 @@ const today = () => new Date().toISOString().split('T')[0];
 // Every picker with orders on the given day, their orders, and their latest
 // signature (if any). Orders assigned after that signature are listed in
 // `new_order_ids` so the admin knows a fresh signature is needed.
-router.get('/board', auth, async (req, res) => {
+router.get('/board', auth.signoff, async (req, res) => {
   const { department } = req.query;
   const date = req.query.date || today();
   if (!department) return res.status(400).json({ error: 'Department is required' });
@@ -64,7 +64,7 @@ router.get('/board', auth, async (req, res) => {
 });
 
 // ── View one signed sheet (includes the signature image) ─────────────
-router.get('/:id', auth, async (req, res) => {
+router.get('/:id', auth.signoff, async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM picker_signoffs WHERE id = $1', [req.params.id]);
     if (!result.rows[0]) return res.status(404).json({ error: 'Signature not found' });
@@ -76,7 +76,7 @@ router.get('/:id', auth, async (req, res) => {
 
 // ── Save a signature ──────────────────────────────────────────────────
 // Body: { picker_id, department, order_ids: [...], signature: 'data:image/png;base64,...' }
-router.post('/', auth, async (req, res) => {
+router.post('/', auth.signoff, async (req, res) => {
   const { picker_id, department, order_ids, signature } = req.body;
   if (!picker_id || !department) return res.status(400).json({ error: 'Picker and department are required' });
   if (!Array.isArray(order_ids) || !order_ids.length) return res.status(400).json({ error: 'No orders to sign for' });

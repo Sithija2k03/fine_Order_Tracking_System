@@ -50,7 +50,7 @@ router.get('/search', async (req, res) => {
 
 // Upload / refresh the item master. Existing codes are updated, new ones added,
 // nothing is deleted (so an export of only some items is safe).
-router.post('/upload', auth, (req, res) => {
+router.post('/upload', auth.admin, (req, res) => {
   upload.single('file')(req, res, async (uploadErr) => {
     if (uploadErr) return res.status(400).json({ error: uploadErr.message });
     if (!req.file) return res.status(400).json({ error: 'No file received' });

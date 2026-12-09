@@ -33,8 +33,10 @@ export default function LoginPage() {
     // Save token manually as extra safety
     localStorage.setItem('token', res.data.token);
     
-    login(res.data.token, res.data.username);
-    navigate(adminHome());   // straight to today's orders for the last-used department
+    const role = res.data.role || 'admin';
+    login(res.data.token, res.data.username, role);
+    // Each role lands on its own main screen
+    navigate(role === 'picker' ? '/pickers' : adminHome());
   } catch (err) {
     console.error('Login failed:', err);
     setError('Invalid username or password');
@@ -81,8 +83,8 @@ export default function LoginPage() {
             </span>
           </div>
 
-          <h1 className="text-xl font-semibold text-ink-900">Admin sign in</h1>
-          <p className="text-sm text-ink-500 mt-1">Manage orders, pickers and sign-offs.</p>
+          <h1 className="text-xl font-semibold text-ink-900">Sign in</h1>
+          <p className="text-sm text-ink-500 mt-1">Use your admin, checker or picker account.</p>
 
           <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); handleLogin(); }}>
             <div>

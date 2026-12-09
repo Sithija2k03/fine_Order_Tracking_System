@@ -8,6 +8,8 @@ import { downloadSignoffReport } from '../../lib/exportReport';
 import SignaturePad, { type SignaturePadHandle } from '../../components/SignaturePad';
 import { Page, PageHeader, DeliveryTag, EmptyState, Skeleton, StatCard, Avatar } from '../../components/ui';
 import { photoUrl } from '../../lib/photo';
+import { useAuth } from '../../context/AuthContext';
+import { NO_ACCESS } from '../../lib/permissions';
 import { Download, ArrowLeft, Printer, ChevronRight, CircleCheck, PenLine, Eraser, ClipboardList, Users, Hourglass } from 'lucide-react';
 
 interface BoardOrder { id: string; so_number: string; status: string; size: string; delivery_type: string; }
@@ -38,6 +40,7 @@ export default function SignOffPage() {
   const dept = department || 'machinery';
   const navigate = useNavigate();
   const toast = useToast();
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const pickerId = params.get('picker');
   const [date, setDate] = useState(params.get('date') || todayISO());
@@ -100,6 +103,7 @@ export default function SignOffPage() {
         actions={<>
           <input type="date" value={date} onChange={e => setDate(e.target.value)} aria-label="Sign-off date" className="input w-[9.5rem]" />
           <button onClick={async () => {
+              if (!can('export')) { toast(NO_ACCESS, { type: 'error' }); return; }
               toast('Preparing report…', { type: 'info', ms: 1500 });
               try { await downloadSignoffReport(dept, date); } catch (err: any) { toast(`❌ ${err.message}`); }
             }} className="btn btn-secondary"><Download size={16} />Export</button>
