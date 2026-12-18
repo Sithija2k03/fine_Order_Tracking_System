@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, X, CircleCheck, TriangleAlert, Minus, Plus, PackagePlus, Search, StickyNote, Package, ListChecks, LoaderCircle, Pencil,
+  ArrowLeft, Check, X, CircleCheck, TriangleAlert, Minus, Plus, PackagePlus, Search, StickyNote, Package, ListChecks, LoaderCircle, Pencil, Scale,
 } from 'lucide-react';
 import api from '../api/index';
 import { useLive } from '../lib/useLive';
@@ -37,6 +37,8 @@ export default function CheckSheet() {
   const [view, setView] = useState<'all' | 'todo'>('all');
   const [cartons, setCartons] = useState('');
   const [notes, setNotes] = useState('');
+  const [weight, setWeight] = useState('');
+  const [weightUnit, setWeightUnit] = useState<'kg' | 'g'>('kg');
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,8 @@ export default function CheckSheet() {
       loadedInfo.current = true;
       setCartons(order.cartons != null ? String(order.cartons) : '');
       setNotes(order.check_notes || '');
+      setWeight(order.carton_weight != null ? String(order.carton_weight) : '');
+      setWeightUnit(order.carton_weight_unit === 'g' ? 'g' : 'kg');
     }
   }, [order]);
 
@@ -60,7 +64,6 @@ export default function CheckSheet() {
   const ok = items.filter(l => l.check_status === 'ok').length;
   const cut = items.filter(l => l.check_status === 'cut').length;
   const todo = items.length - ok - cut;
-  const hasCode = lines.some(l => l.item_code);
   const shown = view === 'todo' ? items.filter(l => !l.check_status) : items;
   const totalQty = items.reduce((n, l) => n + l.qty, 0);
   const suppliedQty = lines.reduce((n, l) => n + effQty(l), 0);
@@ -94,7 +97,7 @@ export default function CheckSheet() {
 
   const saveInfo = async () => {
     if (!canEdit) return;
-    try { await api.patch(`/orders/${orderId}/check-info`, { checker_id: checkerId, cartons, notes }); }
+    try { await api.patch(`/orders/${orderId}/check-info`, { checker_id: checkerId, cartons, notes, carton_weight: weight, carton_weight_unit: weightUnit }); }
     catch { /* saved again on finish */ }
   };
 
@@ -126,7 +129,7 @@ export default function CheckSheet() {
     setConfirm(false);
     setBusy(true);
     try {
-      await api.patch(`/orders/${orderId}/finish-checking`, { checker_id: checkerId, cartons, notes });
+      await api.patch(`/orders/${orderId}/finish-checking`, { checker_id: checkerId, cartons, notes, carton_weight: weight, carton_weight_unit: weightUnit });
       toast(`${order?.so_number} checked and completed`);
       back();
     } catch (err: any) {
@@ -230,7 +233,7 @@ export default function CheckSheet() {
             <thead>
               <tr className="border-y-2 border-slate-800 text-[11px] font-bold text-left">
                 <th className={`${cell} w-8`}>S.N.</th>
-                {hasCode && <th className={`${cell} hidden sm:table-cell`}>Code</th>}
+                <th className={cell}>Code</th>
                 <th className={cell}>Description of Goods</th>
                 <th className={`${cell} text-right whitespace-nowrap`}>Qty. Unit</th>
                 <th className={`${cell} text-center w-[6.5rem]`}>Correct / Cut</th>
@@ -238,13 +241,13 @@ export default function CheckSheet() {
             </thead>
             <tbody>
               {items.length === 0 && (
-                <tr><td colSpan={5} className="py-6 text-center text-slate-500">
+                <tr><td colSpan={6} className="py-6 text-center text-slate-500">
                   <b>Item list not loaded for this order.</b>
                   <div className="text-xs mt-1">Check from the printed copy, then record cartons and finish below.</div>
                 </td></tr>
               )}
               {items.length > 0 && shown.length === 0 && (
-                <tr><td colSpan={5} className="py-6 text-center text-green-700 font-semibold">Every item has been checked</td></tr>
+                <tr><td colSpan={6} className="py-6 text-center text-green-700 font-semibold">Every item has been checked</td></tr>
               )}
               {shown.map(l => {
                 const st = l.check_status ?? null;
@@ -252,9 +255,8 @@ export default function CheckSheet() {
                 return (
                   <tr key={l.id} className={`border-b border-slate-200 ${st === 'ok' ? 'bg-green-50' : st === 'cut' ? 'bg-red-50' : ''}`}>
                     <td className={`${cell} font-bold`}>{l.line_no}.</td>
-                    {hasCode && <td className={`${cell} hidden sm:table-cell font-semibold text-xs tabular-nums`}>{l.item_code || ''}</td>}
+                    <td className={`${cell} font-bold text-[11px] sm:text-[13px] tabular-nums whitespace-nowrap`}>{l.item_code || <span className="text-slate-300">—</span>}</td>
                     <td className={cell} onClick={() => canEdit && mark(l, st === 'ok' ? null : 'ok')}>
-                      {hasCode && l.item_code && <div className="sm:hidden text-[11px] font-semibold text-slate-500 tabular-nums">{l.item_code}</div>}
                       <div className={`font-bold uppercase leading-snug ${st === 'cut' ? 'line-through decoration-2 decoration-red-600 text-red-700' : ''}`}>
                         {l.description || <span className="normal-case font-normal text-slate-400">Item name not in item master</span>}
                       </div>
@@ -313,13 +315,13 @@ export default function CheckSheet() {
             {items.length > 0 && (
               <tfoot>
                 <tr className="border-t-2 border-slate-800 font-bold">
-                  <td colSpan={2 + (hasCode ? 1 : 0)} className={`${cell} text-right`}>Total Qty</td>
+                  <td colSpan={3} className={`${cell} text-right`}>Total Qty</td>
                   <td className={`${cell} text-right`}>{fmtQty(totalQty)}</td>
                   <td />
                 </tr>
                 {(cut > 0 || extras.length > 0 || changed > 0) && (
                   <tr className="font-bold text-ink-700">
-                    <td colSpan={2 + (hasCode ? 1 : 0)} className={`${cell} pt-0 text-right`}>Supplied Qty</td>
+                    <td colSpan={3} className={`${cell} pt-0 text-right`}>Supplied Qty</td>
                     <td className={`${cell} pt-0 text-right`}>{fmtQty(suppliedQty)}</td>
                     <td />
                   </tr>
@@ -337,7 +339,7 @@ export default function CheckSheet() {
               )}
             </div>
             {extras.length > 0
-              ? <ExtraTable lines={extras} hasCode={hasCode} onRemove={canEdit ? removeExtra : undefined} />
+              ? <ExtraTable lines={extras} hasCode onRemove={canEdit ? removeExtra : undefined} />
               : <p className="text-xs text-slate-400 border-y border-slate-200 py-2">None. Use Add item for anything packed that is not on the sales order.</p>}
           </div>
 
@@ -352,7 +354,10 @@ export default function CheckSheet() {
               {order.checker_start && <div className="text-[10px] text-slate-500">started {fmtDateTime(order.checker_start)}</div>}
             </Sign>
             <Sign label="Authorized By"><span className="text-slate-300">—</span></Sign>
-            <Sign label="No of Carton"><b className="text-base">{cartons || '—'}</b></Sign>
+            <Sign label="No of Carton">
+              <b className="text-base">{cartons || '—'}</b>
+              {weight && <div className="text-[10px] text-slate-500">{weight} {weightUnit}</div>}
+            </Sign>
           </div>
         </div>
 
@@ -369,6 +374,21 @@ export default function CheckSheet() {
                   className="input h-12 flex-1 min-w-0 text-center text-2xl font-semibold tabular-nums" />
                 <button onClick={() => { setCartons(c => String((Number(c) || 0) + 1)); }} onBlur={saveInfo}
                   aria-label="One more carton" className="btn btn-secondary w-12 h-12 px-0"><Plus size={20} /></button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="weight" className="text-sm font-semibold text-ink-900 flex items-center gap-1.5"><Scale size={16} className="text-brand-600" />Weight of the packed cartons <span className="font-normal text-ink-400">(total)</span></label>
+              <div className="flex items-center gap-2 mt-2 max-w-xs">
+                <input id="weight" type="number" inputMode="decimal" min={0} step="any" value={weight} placeholder="0.0"
+                  onChange={e => setWeight(e.target.value)} onBlur={saveInfo}
+                  className="input h-12 flex-1 min-w-0 text-center text-2xl font-semibold tabular-nums" />
+                <div className="flex rounded-md border border-ink-200 p-0.5 bg-ink-50 h-12" role="group" aria-label="Weight unit">
+                  {(['kg', 'g'] as const).map(u => (
+                    <button key={u} type="button" aria-pressed={weightUnit === u}
+                      onClick={() => setWeightUnit(u)} onBlur={saveInfo}
+                      className={`w-12 rounded-[5px] text-sm font-semibold ${weightUnit === u ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500'}`}>{u}</button>
+                  ))}
+                </div>
               </div>
             </div>
             <div>
@@ -390,7 +410,7 @@ export default function CheckSheet() {
                 {items.length ? `${ok + cut} of ${items.length} checked` : 'No item list'}
               </div>
               <div className="text-xs text-ink-500 tabular-nums truncate">
-                {[todo && `${todo} to check`, cut && `${cut} cut`, changed && `${changed} qty changed`, extras.length && `${extras.length} added`, cartons && `${cartons} carton${cartons === '1' ? '' : 's'}`].filter(Boolean).join(' · ') || 'All checked'}
+                {[todo && `${todo} to check`, cut && `${cut} cut`, changed && `${changed} qty changed`, extras.length && `${extras.length} added`, cartons && `${cartons} carton${cartons === '1' ? '' : 's'}`, weight && `${weight} ${weightUnit}`].filter(Boolean).join(' · ') || 'All checked'}
               </div>
             </div>
             <button onClick={askFinish} disabled={busy}

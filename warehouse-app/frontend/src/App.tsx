@@ -1,7 +1,10 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import Gate from './components/Gate';
 import UsersPage from './pages/admin/UsersPage';
+// Charts library is large — load the analysis page only when it is opened
+const AnalyticsPage = lazy(() => import('./pages/admin/AnalyticsPage'));
 import LoginPage from './pages/LoginPage';
 import RoleSelectPage from './pages/RoleSelectPage';
 import DepartmentSelectPage from './pages/DepartmentSelectPage';
@@ -47,6 +50,7 @@ function App() {
           <Route path="/admin/:department/orders" element={<Gate perm="orders"><OrdersPage /></Gate>} />
           <Route path="/admin/:department/approved" element={<Gate perm="approved"><ApprovedOrdersPage /></Gate>} />
           <Route path="/admin/:department/completed" element={<Gate perm="completed"><CompletedOrdersPage /></Gate>} />
+          <Route path="/admin/:department/analytics" element={<Gate perm="analytics"><Suspense fallback={<div className="p-6 text-sm text-ink-500">Loading analysis…</div>}><AnalyticsPage /></Suspense></Gate>} />
           <Route path="/admin/:department/signoff" element={<Gate perm="signoff"><SignOffPage /></Gate>} />
 
           <Route path="*" element={<Navigate to="/" />} />

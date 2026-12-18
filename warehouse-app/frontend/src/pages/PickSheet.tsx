@@ -64,6 +64,8 @@ export interface SheetOrder {
   picking_time?: string | null;
   total_time?: string | null;
   approved_by_name?: string | null;
+  carton_weight?: number | null;
+  carton_weight_unit?: string | null;
 }
 export interface Sheet { order: SheetOrder; lines: Line[]; }
 
@@ -282,7 +284,7 @@ export default function PickSheet() {
             <thead>
               <tr className="border-y-2 border-slate-800 text-[11px] font-bold text-left">
                 <th className={`${cell} w-8`}>S.N.</th>
-                {hasCode && <th className={`${cell} hidden sm:table-cell`}>Code</th>}
+                {hasCode && <th className={cell}>Code</th>}
                 <th className={cell}>Description of Goods</th>
                 <th className={`${cell} text-right whitespace-nowrap`}>Qty. Unit</th>
                 {hasLocation && <th className={`${cell} hidden sm:table-cell`}>Location</th>}
@@ -311,9 +313,8 @@ export default function PickSheet() {
                     className={`border-b border-slate-200 ${pickerId ? 'cursor-pointer active:bg-slate-100' : ''}
                       ${showCheck ? (cut ? 'bg-red-50 print:bg-white' : '') : st === 'done' ? 'bg-green-50' : st === 'short' ? 'bg-amber-50' : ''}`}>
                     <td className={`${cell} font-bold`}>{l.line_no}.</td>
-                    {hasCode && <td className={`${cell} hidden sm:table-cell font-semibold text-xs tabular-nums`}>{l.item_code || ''}</td>}
+                    {hasCode && <td className={`${cell} font-bold text-[11px] sm:text-[13px] tabular-nums whitespace-nowrap`}>{l.item_code || ''}</td>}
                     <td className={cell}>
-                      {hasCode && l.item_code && <div className="sm:hidden text-[11px] font-semibold text-slate-500 tabular-nums">{l.item_code}</div>}
                       <div className={`font-bold uppercase leading-snug
                         ${cut ? 'line-through decoration-2 decoration-red-600 text-red-700' : !showCheck && st === 'done' ? 'line-through text-slate-400' : ''}`}>
                         {l.description || <span className="normal-case font-normal text-slate-400">Item name not in item master</span>}
@@ -412,6 +413,7 @@ export default function PickSheet() {
                   onClick={e => e.stopPropagation()} placeholder="0"
                   className="w-16 text-center font-bold text-base border-b-2 border-slate-400 focus:border-brand-600 focus:outline-none" />
               ) : <b>{order.cartons ?? '—'}</b>}
+              {order.carton_weight != null && <div className="text-[10px] text-slate-500">{order.carton_weight} {order.carton_weight_unit || 'kg'}</div>}
             </Sign>
           </div>
         </div>
@@ -496,7 +498,7 @@ function PrintCopy({ order, lines }: { order: SheetOrder; lines: Line[] }) {
   const main = lines.filter(l => !l.is_extra);
   const extras = lines.filter(l => l.is_extra);
   const all = [...main, ...extras];
-  const hasCode = all.some(l => l.item_code);
+  const hasCode = true;
   const hasLoc = all.some(l => l.location);
   const hasPrice = all.some(l => l.price != null || l.amount != null);
   const checked = all.some(l => l.check_status);
@@ -590,7 +592,8 @@ function PrintCopy({ order, lines }: { order: SheetOrder; lines: Line[] }) {
             name={[order.checker_name, order.checker2_name].filter(Boolean).join(' & ')}
             sub={order.checker_end ? time(order.checker_end) : ''} />
           <PrintSign label="Authorized By" name={order.approved_by_name} sub="" />
-          <PrintSign label="No of Carton" name={order.cartons != null ? String(order.cartons) : ''} sub="" big />
+          <PrintSign label="No of Carton" name={order.cartons != null ? String(order.cartons) : ''}
+            sub={order.carton_weight != null ? `Weight ${order.carton_weight} ${order.carton_weight_unit || 'kg'}` : ''} big />
         </div>
       </div>
     </div>

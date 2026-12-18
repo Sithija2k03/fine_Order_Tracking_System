@@ -112,6 +112,7 @@ router.get('/completed', auth.staff, async (req, res) => {
   try {
     const r = await pool.query(
       `SELECT o.id, o.so_number, o.customer_name, o.delivery_type, o.size, o.cartons, o.approved,
+              o.carton_weight::float AS carton_weight, o.carton_weight_unit,
               o.created_at, o.checker_end, TO_CHAR(o.created_at, 'YYYY-MM-DD') AS order_date,
               p.name AS picker_name, c.name AS checker_name, c2.name AS checker2_name,
               TO_CHAR(o.checking_duration, 'HH24:MI:SS') AS checking_time,
@@ -615,10 +616,14 @@ router.patch('/:id/assign', auth.staff, async (req, res) => {
 const NORM = (x) => `upper(regexp_replace(btrim(${x}), '\\s+', ' ', 'g'))`;
 // Item codes compared without spaces, dashes, dots or case ("FE-0570" = "fe 0570" = "FE0570")
 const CODEKEY = (x) => `upper(regexp_replace(${x}, '[^A-Za-z0-9]', '', 'g'))`;
+// The report sometimes carries the item CODE in the description column (and no
+// separate code). So: the code is l.item_code, or else the description when it
+// matches a master code or looks like one (letters + digits, no spaces).
+const CODE_LIKE = `'^[A-Za-z]{1,6}[-/ .]?[0-9]{2,}[A-Za-z0-9/-]*$'`;
 const SHEET_LINES_SQL = `
   SELECT l.id, l.line_no,
-         COALESCE(mc.item_code, NULLIF(btrim(l.item_code), ''), mn.item_code) AS item_code,
-         COALESCE(NULLIF(btrim(l.description), ''), mc.item_name, '')     AS description,
+         COALESCE(mc.item_code, s.code, mn.item_code)                       AS item_code,
+         COALESCE(NULLIF(s.name, ''), mc.item_name, '')                     AS description,
          COALESCE(NULLIF(btrim(l.unit), ''), mc.unit, mn.unit)            AS unit,
          l.qty::float AS qty, l.location,
          l.picked_qty::float AS picked_qty, l.picked_at,
@@ -628,15 +633,24 @@ const SHEET_LINES_SQL = `
     FROM order_lines l
     LEFT JOIN LATERAL (
       SELECT m.item_code, m.item_name, m.unit FROM item_master m
-       WHERE NULLIF(btrim(l.item_code), '') IS NOT NULL
-         AND ${CODEKEY('m.item_code')} = ${CODEKEY('l.item_code')}
-       ORDER BY (upper(m.item_code) = upper(btrim(l.item_code))) DESC
+       WHERE ${CODEKEY('m.item_code')} = ${CODEKEY("COALESCE(NULLIF(btrim(l.item_code), ''), btrim(l.description))")}
+         AND COALESCE(NULLIF(btrim(l.item_code), ''), NULLIF(btrim(l.description), '')) IS NOT NULL
+       ORDER BY (upper(m.item_code) = upper(COALESCE(NULLIF(btrim(l.item_code), ''), btrim(l.description)))) DESC
        LIMIT 1) mc ON true
+    CROSS JOIN LATERAL (
+      SELECT
+        CASE WHEN NULLIF(btrim(l.item_code), '') IS NOT NULL THEN btrim(l.item_code)
+             WHEN mc.item_code IS NOT NULL OR btrim(l.description) ~ ${CODE_LIKE} THEN btrim(l.description)
+        END AS code,
+        CASE WHEN NULLIF(btrim(l.item_code), '') IS NULL
+              AND (mc.item_code IS NOT NULL OR btrim(l.description) ~ ${CODE_LIKE}) THEN ''
+             ELSE btrim(COALESCE(l.description, ''))
+        END AS name) s
     LEFT JOIN LATERAL (
       SELECT m.item_code, m.item_name, m.unit FROM item_master m
-       WHERE NULLIF(btrim(l.item_code), '') IS NULL
-         AND NULLIF(btrim(l.description), '') IS NOT NULL
-         AND ${NORM('m.item_name')} = ${NORM('l.description')}
+       WHERE s.code IS NULL AND mc.item_code IS NULL
+         AND NULLIF(s.name, '') IS NOT NULL
+         AND ${NORM('m.item_name')} = ${NORM('s.name')}
        LIMIT 1) mn ON true
    WHERE l.order_id = $1
    ORDER BY l.is_extra, l.line_no`;
@@ -647,6 +661,7 @@ router.get('/:id/sheet', async (req, res) => {
       `SELECT o.id, o.so_number, o.status, o.size, o.delivery_type, o.department,
               o.customer_name, o.sales_rep, o.customer_address, o.customer_phone, o.order_type,
               o.report_date, o.cartons, o.check_notes, o.created_at, o.updated_at,
+              o.carton_weight::float AS carton_weight, o.carton_weight_unit,
               o.picker_start, o.picker_end, o.picker_id, p.name AS picker_name,
               o.checker_id::text AS checker_id, c.name AS checker_name,
               o.checker2_id::text AS checker2_id, c2.name AS checker2_name,
@@ -681,6 +696,9 @@ async function checkerGuard(orderId, checkerId) {
   return null;
 }
 const cleanText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const toWeight = (v) => (v === '' || v === null || v === undefined ? null
+  : Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) < 1e7 ? Number(v) : undefined);
+const toWeightUnit = (u) => (u === 'g' ? 'g' : 'kg');
 const toCartons = (v) => (v === '' || v === null || v === undefined ? null
   : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 10000 ? Number(v) : undefined);
 
@@ -768,10 +786,12 @@ router.patch('/:id/check-info', async (req, res) => {
   try {
     const bad = await checkerGuard(req.params.id, checker_id);
     if (bad) return res.status(bad.code).json({ error: bad.error });
+    const weight = toWeight(req.body.carton_weight);
+    if (weight === undefined) return res.status(400).json({ error: 'Enter the weight as a number' });
     const r = await pool.query(
-      `UPDATE orders SET cartons = $2, check_notes = NULLIF($3, ''), updated_at = NOW()
-        WHERE id::text = $1 RETURNING cartons, check_notes`,
-      [req.params.id, cartons, String(req.body.notes ?? '').trim().slice(0, 2000)]);
+      `UPDATE orders SET cartons = $2, check_notes = NULLIF($3, ''), carton_weight = $4, carton_weight_unit = $5, updated_at = NOW()
+        WHERE id::text = $1 RETURNING cartons, check_notes, carton_weight::float AS carton_weight, carton_weight_unit`,
+      [req.params.id, cartons, String(req.body.notes ?? '').trim().slice(0, 2000), weight, toWeightUnit(req.body.carton_weight_unit)]);
     res.json(r.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -784,6 +804,8 @@ router.patch('/:id/finish-checking', async (req, res) => {
   const { checker_id } = req.body;
   const cartons = toCartons(req.body.cartons);
   if (cartons === undefined) return res.status(400).json({ error: 'Cartons must be a whole number' });
+  const weight = toWeight(req.body.carton_weight);
+  if (weight === undefined) return res.status(400).json({ error: 'Enter the weight as a number' });
   try {
     const bad = await checkerGuard(req.params.id, checker_id);
     if (bad) return res.status(bad.code).json({ error: bad.error });
@@ -794,10 +816,12 @@ router.patch('/:id/finish-checking', async (req, res) => {
               checker2_end = CASE WHEN checker2_id::text = $2 THEN NOW() ELSE checker2_end END,
               cartons      = $3,
               check_notes  = NULLIF($4, ''),
+              carton_weight      = $5,
+              carton_weight_unit = $6,
               updated_at   = NOW()
         WHERE id::text = $1 AND status = 'CHECKING'
         RETURNING *`,
-      [req.params.id, String(checker_id), cartons, String(req.body.notes ?? '').trim().slice(0, 2000)]);
+      [req.params.id, String(checker_id), cartons, String(req.body.notes ?? '').trim().slice(0, 2000), weight, toWeightUnit(req.body.carton_weight_unit)]);
     if (!r.rows[0]) return res.status(400).json({ error: 'Cannot finish checking' });
     res.json(r.rows[0]);
   } catch (err) {

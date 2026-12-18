@@ -11,10 +11,11 @@ export type Perm =
   | 'team.edit'       // add / remove people, photos
   | 'items'           // item master
   | 'export'
+  | 'analytics'       // analysis dashboards
   | 'users';          // user accounts
 
 const ALL: Perm[] = ['orders', 'orders.assign', 'orders.manage', 'signoff', 'pickers', 'checkers', 'completed',
-  'approved', 'team', 'team.edit', 'items', 'export', 'users'];
+  'approved', 'team', 'team.edit', 'items', 'export', 'analytics', 'users'];
 
 const MATRIX: Record<Role | 'guest', Perm[]> = {
   superadmin: ALL,

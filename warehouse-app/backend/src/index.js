@@ -28,6 +28,7 @@ app.use('/api/checkers', require('./routes/checkers'));
 app.use('/api/signoffs', require('./routes/signoffs'));
 app.use('/api/photos',   require('./routes/photos'));
 app.use('/api/items',    require('./routes/items'));
+app.use('/api/analytics', require('./routes/analytics'));
 
 app.get('/api/health', (req, res) => res.json({
   status: '✅ API is running',

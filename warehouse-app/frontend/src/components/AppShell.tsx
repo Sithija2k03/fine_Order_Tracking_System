@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ClipboardList, PenLine, PackageSearch, ClipboardCheck, Users, LogIn, LogOut, CheckCheck, Printer, Boxes, Lock, UserCog,
+  ClipboardList, PenLine, PackageSearch, ClipboardCheck, Users, LogIn, LogOut, CheckCheck, Printer, Boxes, Lock, UserCog, ChartColumn,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABEL, type Perm } from '../lib/permissions';
@@ -54,6 +54,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     { icon: PenLine,        label: 'Sign-off',    to: `/admin/${dept}/signoff`,   active: pathname.endsWith('/signoff'), perm: 'signoff' },
     { icon: PackageSearch,  label: 'Pickers',     to: `/pickers?dept=${dept}`,    active: pathname.startsWith('/picker'), perm: 'pickers' },
     { icon: ClipboardCheck, label: 'Checkers',    to: `/checkers?dept=${dept}`,   active: pathname.startsWith('/checker'), perm: 'checkers' },
+    { icon: ChartColumn,    label: 'Analysis',    to: `/admin/${dept}/analytics`, active: pathname.endsWith('/analytics'), perm: 'analytics', desktopOnly: true },
     { icon: Printer,        label: 'Completed',   to: `/admin/${dept}/completed`, active: pathname.endsWith('/completed'), perm: 'completed', desktopOnly: true },
     { icon: CheckCheck,     label: 'Approved',    to: `/admin/${dept}/approved`,  active: pathname.endsWith('/approved'), perm: 'approved', desktopOnly: true },
     { icon: Boxes,          label: 'Item master', to: '/admin/items',             active: pathname === '/admin/items', perm: 'items', desktopOnly: true },
